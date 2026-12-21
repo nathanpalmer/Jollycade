@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -71,4 +74,34 @@ func raSetPaused(want bool) (toggled bool, err error) {
 		time.Sleep(30 * time.Millisecond)
 	}
 	return true, fmt.Errorf("RetroArch did not confirm paused=%t (last answer: %v)", want, err)
+}
+
+// raLoggedVersion reads the RetroArch version from the first lines of its -v
+// log ("[INFO] RetroArch 1.8.5 (Git 532fd88e2f)").
+func raLoggedVersion(logPath string) (string, bool) {
+	f, err := os.Open(logPath)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	buf := make([]byte, 4096)
+	n, _ := io.ReadFull(f, buf)
+	m := reRALogVersion.FindSubmatch(buf[:n])
+	if m == nil {
+		return "", false
+	}
+	return string(m[1]), true
+}
+
+var reRALogVersion = regexp.MustCompile(`RetroArch (\d+\.\d+(?:\.\d+)?)`)
+
+// raNeedsWindowedMenu: RetroArch 1.8.5 on the cabinet stays on the display in
+// fullscreen however it is covered; 1.22.2 does not. Versions between were
+// never tried, so everything before 1.22 gets the windowed menu.
+func raNeedsWindowedMenu(v string) bool {
+	var major, minor int
+	if _, err := fmt.Sscanf(v, "%d.%d", &major, &minor); err != nil {
+		return false
+	}
+	return major < 1 || (major == 1 && minor < 22)
 }

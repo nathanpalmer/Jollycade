@@ -2,6 +2,8 @@ package main
 
 import (
 	"net"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -119,5 +121,22 @@ func TestRetroArchStatusWithoutDetails(t *testing.T) {
 	}()
 	if p, err := raPaused(); err != nil || !p {
 		t.Fatalf("bare PAUSED not understood: %v %v", p, err)
+	}
+}
+
+func TestRetroArchWindowedMenuVersion(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "last-run.log")
+	os.WriteFile(p, []byte("[INFO] RetroArch 1.8.5 (Git 532fd88e2f)\n[INFO] === Build ===\n"), 0o644)
+	v, ok := raLoggedVersion(p)
+	if !ok || v != "1.8.5" || !raNeedsWindowedMenu(v) {
+		t.Fatalf("1.8.5 log: got %q %v, windowed %v", v, ok, raNeedsWindowedMenu(v))
+	}
+	for v, want := range map[string]bool{"1.22.2": false, "1.21.0": true, "2.0": false, "x": false} {
+		if got := raNeedsWindowedMenu(v); got != want {
+			t.Errorf("raNeedsWindowedMenu(%q) = %v, want %v", v, got, want)
+		}
+	}
+	if _, ok := raLoggedVersion(filepath.Join(t.TempDir(), "none.log")); ok {
+		t.Error("a missing log has no version")
 	}
 }

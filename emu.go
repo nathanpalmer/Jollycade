@@ -408,6 +408,7 @@ type Session struct {
 	menu       bool
 	suspended  bool
 	raBlind    bool   // RetroArch was paused without a confirmed state; resume must not insist on one
+	raWindowed bool   // RetroArch was taken out of fullscreen for the menu; resume puts it back
 	scratch    string // the state file RetroArch itself writes this session
 	pc         bool   // a store game: no child process of ours, followed by its install folder
 	pids       []int
@@ -747,6 +748,16 @@ func (a *App) openMenu(s *Session) error {
 			s.menuMu.Unlock()
 			return err
 		}
+		if v, ok := raLoggedVersion(s.logPath); ok && raNeedsWindowedMenu(v) {
+			// Older RetroArch (Polycade ships 1.8.5) keeps its fullscreen picture on
+			// the display even when its window is minimized and Jollycade is on top,
+			// so the menu is never seen. A window can be covered: leave fullscreen
+			// for the menu, and go back to it on resume.
+			logf("menu: RetroArch %s: leaving fullscreen while the menu is open", v)
+			ra("FULLSCREEN_TOGGLE")
+			s.raWindowed = true
+			time.Sleep(400 * time.Millisecond) // let it rebuild its window before it is minimized
+		}
 	}
 	if s.sys.Emu == "mame" {
 		if err := s.mameCommand("emu.pause()"); err != nil {
@@ -867,6 +878,13 @@ func (a *App) focusSessionGame(s *Session) {
 				fullscreenGame(s.cmd.Process.Pid)
 			}
 			focusProcess(s.cmd.Process.Pid)
+			s.menuMu.Lock()
+			back := s.raWindowed
+			s.raWindowed = false
+			s.menuMu.Unlock()
+			if back {
+				ra("FULLSCREEN_TOGGLE")
+			}
 		}
 	})
 }
