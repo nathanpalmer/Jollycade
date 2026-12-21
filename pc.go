@@ -353,7 +353,9 @@ func (a *App) withPC(games []*Game) []*Game {
 			seen[g.ID] = true
 		}
 	}
-	return a.mergeGames(out, seen, a.scanPC())
+	out = a.mergeGames(out, seen, a.scanPC())
+	a.applyPolycadeArt(out)
+	return out
 }
 
 func (a *App) mergeGames(out []*Game, seen map[string]bool, add []*Game) []*Game {

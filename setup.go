@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -199,47 +198,6 @@ var thumbBad = strings.NewReplacer("&", "_", "*", "_", "/", "_", ":", "_", "`", 
 
 func (a *App) artWanted(g *Game) bool {
 	return g.Image == "" && a.st.Art && (thumbSys[g.Sys] != "" || g.Sys == "steam")
-}
-
-// fetchArt returns a cached box-art file for the game, downloading it once. "" when there is none.
-func (a *App) fetchArt(g *Game) string {
-	name := stem(g.Path)
-	p := a.p("data", "art", g.Sys, name+".png")
-	u := ""
-	if g.Sys == "steam" { // Steam's own storefront picture for an app it has not cached locally
-		id := g.Path[strings.LastIndex(g.Path, "/")+1:]
-		p = a.p("data", "art", "steam", id+".jpg")
-		u = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + url.PathEscape(id) + "/header.jpg"
-	} else {
-		u = "https://thumbnails.libretro.com/" + url.PathEscape(thumbSys[g.Sys]) + "/Named_Boxarts/" + url.PathEscape(thumbBad.Replace(name)) + ".png"
-	}
-	if exists(p) {
-		return p
-	}
-	if exists(p + ".none") {
-		return ""
-	}
-	artSem <- struct{}{}
-	defer func() { <-artSem }()
-	cl := http.Client{Timeout: 10 * time.Second}
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	resp, err := cl.Get(u)
-	if err != nil {
-		return "" // offline: try again another time
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		os.WriteFile(p+".none", nil, 0o644)
-		return ""
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil || len(b) < 100 {
-		return ""
-	}
-	if os.WriteFile(p+".part", b, 0o644) != nil || os.Rename(p+".part", p) != nil {
-		return ""
-	}
-	return p
 }
 
 // ---------- tools for machines that are not Polycades ----------
