@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -32,9 +33,11 @@ type playlist struct {
 }
 
 var (
-	catMu   sync.Mutex
-	catList []playlist
-	catAt   time.Time
+	catMu    sync.Mutex
+	catList  []playlist
+	catAt    time.Time
+	catErr   error // the last failed fetch, answered for a minute so queued callers do not each wait out the timeout
+	catErrAt time.Time
 )
 
 func (a *App) polycadeAPI() string {
@@ -46,12 +49,28 @@ func (a *App) polycadeAPI() string {
 
 // catalog asks Polycade's server for the screensaver list. The links in it
 // stop working after an hour, so the list is kept for 20 minutes at most.
+// catMu is held across the fetch on purpose: callers that arrive meanwhile
+// wait for that one request instead of starting their own. A failure is
+// remembered for a minute so they do not then retry one after another.
 func (a *App) catalog() ([]playlist, error) {
 	catMu.Lock()
 	defer catMu.Unlock()
 	if catList != nil && time.Since(catAt) < 20*time.Minute {
 		return catList, nil
 	}
+	if catErr != nil && time.Since(catErrAt) < time.Minute {
+		return nil, catErr
+	}
+	out, err := a.fetchCatalog()
+	if err != nil {
+		catErr, catErrAt = err, time.Now()
+		return nil, err
+	}
+	catList, catAt, catErr = out, time.Now(), nil
+	return out, nil
+}
+
+func (a *App) fetchCatalog() ([]playlist, error) {
 	req, _ := http.NewRequest("GET", a.polycadeAPI()+"/playlist?format=Standard", nil)
 	req.Header.Set("User-Agent", "Jollycade/"+version)
 	cl := &http.Client{Timeout: 20 * time.Second}
@@ -105,7 +124,6 @@ func (a *App) catalog() ([]playlist, error) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Title) < strings.ToLower(out[j].Title) })
-	catList, catAt = out, time.Now()
 	return out, nil
 }
 
@@ -201,7 +219,7 @@ func fetchMedia(url, dst string, progress func(done, total int64)) error {
 			}
 		}
 		if rerr != nil {
-			if rerr.Error() != "EOF" {
+			if !errors.Is(rerr, io.EOF) {
 				out.Close()
 				return rerr
 			}

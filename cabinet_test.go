@@ -35,7 +35,7 @@ func TestScreensaverGallery(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // os.UserConfigDir ignores APPDATA outside Windows.
 	srv := fakePolycade(t)
 	defer srv.Close()
-	catList = nil
+	catList, catErr = nil, nil
 	a := &App{dir: t.TempDir(), subs: map[chan string]bool{}}
 	a.cfg.PolycadeAPI = srv.URL + "/api/v2"
 	os.MkdirAll(a.p("data"), 0o755)
