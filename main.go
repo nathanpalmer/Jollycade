@@ -800,6 +800,11 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Get("k") != "state" {
+		if thumb := a.artThumb(p); thumb != "" { // big box art is scaled down once and cached
+			p = thumb
+		}
+	}
+	if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
 	}
 	http.ServeFile(w, r, p)
