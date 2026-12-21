@@ -18,6 +18,17 @@ var browserMu sync.Mutex
 var browserRequestQuit func()
 var browserFullscreen bool
 var browserPrimary DisplayArea
+
+// browserBroken is set once the browser window failed to appear or died soon
+// after appearing; from then on runBrowserUI declines, so the UI watchdog's
+// restart lands in WebView2 instead of the same broken browser.
+var browserBroken bool
+
+const (
+	browserShowTimeout = 30 * time.Second // a window that has not appeared by now never will
+	browserMinLifetime = 30 * time.Second // a window gone sooner than this counts as a crash
+)
+
 var pGetWindowText = user32.NewProc("GetWindowTextW")
 
 // Browser launchers may hand off to another process and exit immediately.
@@ -55,6 +66,12 @@ func browserWindowNamed(exe, title string) uintptr {
 
 // Use a separate browser profile without weakening sandboxing or opening debugging ports.
 func runBrowserUI(url, dataPath string, fullscreen bool) bool {
+	browserMu.Lock()
+	broken := browserBroken
+	browserMu.Unlock()
+	if broken {
+		return false
+	}
 	candidates := []string{
 		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -106,15 +123,30 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 		}
 		var marqueeHWND uintptr
 		seen := false
-		var gone time.Time
+		var gone, shown time.Time
+		started := time.Now()
+		closeMarquee := func() {
+			if mh := browserWindowNamed(exe, "Jollycade Marquee"); mh != 0 {
+				pPostMessage.Call(mh, wmClose, 0, 0)
+			}
+		}
+		fail := func(why string) bool {
+			logf("browser UI: %s; using WebView2 from now on", why)
+			browserMu.Lock()
+			browserBroken = true
+			browserMu.Unlock()
+			closeMarquee()
+			if cmd.Process != nil {
+				cmd.Process.Kill()
+			}
+			return false
+		}
 		tick := time.NewTicker(200 * time.Millisecond)
 		defer tick.Stop()
 		for {
 			select {
 			case <-quit:
-				if mh := browserWindowNamed(exe, "Jollycade Marquee"); mh != 0 {
-					pPostMessage.Call(mh, wmClose, 0, 0)
-				}
+				closeMarquee()
 				if h := browserWindow(exe); h != 0 {
 					closeProcessWindow(pidOfWindow(h))
 				}
@@ -131,7 +163,7 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 					uiHWND = h
 					gone = time.Time{}
 					if !seen {
-						seen = true
+						seen, shown = true, time.Now()
 						forceForeground(h)
 						restoreBrowserFullscreen()
 					}
@@ -139,11 +171,14 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 					if gone.IsZero() {
 						gone = time.Now()
 					} else if time.Since(gone) > 2*time.Second {
-						if mh := browserWindowNamed(exe, "Jollycade Marquee"); mh != 0 {
-							pPostMessage.Call(mh, wmClose, 0, 0)
+						if gone.Sub(shown) < browserMinLifetime {
+							return fail(fmt.Sprintf("window closed %s after it appeared", gone.Sub(shown).Round(time.Second)))
 						}
+						closeMarquee()
 						return true
 					}
+				} else if time.Since(started) > browserShowTimeout {
+					return fail("window never appeared")
 				}
 			}
 		}
