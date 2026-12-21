@@ -81,13 +81,20 @@ func runBrowserUI(url, dataPath string, fullscreen bool) (handled, crashed bool)
 		filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application", "chrome.exe"),
 	}
+	// One browser profile for every copy of Jollycade, not one per folder: a new
+	// profile makes Edge sign in with the Windows account again and show its
+	// "now syncing your browsing data" notice on every new build.
+	profile := dataPath
+	if la := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(la) {
+		profile = filepath.Join(la, "Jollycade", "ui")
+	}
 	for _, exe := range candidates {
 		if !filepath.IsAbs(exe) || !exists(exe) {
 			continue
 		}
-		args := []string{"--app=" + url, "--user-data-dir=" + dataPath + "-browser", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required"}
+		args := []string{"--app=" + url, "--user-data-dir=" + profile + "-browser", "--no-first-run", "--disable-sync", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required"}
 		if fullscreen {
-			args = []string{"--kiosk", url, "--user-data-dir=" + dataPath + "-fullscreen", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required"}
+			args = []string{"--kiosk", url, "--user-data-dir=" + profile + "-fullscreen", "--no-first-run", "--disable-sync", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required"}
 		}
 		browserMu.Lock()
 		browserFullscreen = fullscreen
