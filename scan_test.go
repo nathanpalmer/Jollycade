@@ -77,3 +77,33 @@ func TestStateImageRejectsUnknownSlot(t *testing.T) {
 		}
 	}
 }
+
+// Two subfolders with their own media folders and a ROM of the same name each:
+// each ROM gets the picture beside it, not whichever folder was walked first.
+func TestMediaPrefersFolderBesideROM(t *testing.T) {
+	roms := filepath.Join(t.TempDir(), "n64")
+	for _, sub := range []string{"Europe", "USA"} {
+		os.MkdirAll(filepath.Join(roms, sub, "images"), 0o755)
+		os.WriteFile(filepath.Join(roms, sub, "Tetris.z64"), []byte("x"), 0o644)
+		os.WriteFile(filepath.Join(roms, sub, "images", "Tetris.png"), png1, 0o644)
+	}
+	os.MkdirAll(filepath.Join(roms, "Japan"), 0o755)
+	os.WriteFile(filepath.Join(roms, "Japan", "Tetris.z64"), []byte("x"), 0o644) // no media of its own
+	gs := scanSystem(roms, systemByID["n64"])
+	if len(gs) != 3 {
+		t.Fatalf("games: %d", len(gs))
+	}
+	for _, g := range gs {
+		dir := filepath.Dir(g.Path)
+		want := filepath.Join(dir, "images", "Tetris.png")
+		if filepath.Base(dir) == "Japan" {
+			if g.Image == "" {
+				t.Fatal("a ROM without its own media should still fall back to a match elsewhere")
+			}
+			continue
+		}
+		if g.Image != want {
+			t.Fatalf("%s: image %q, want %q", g.Path, g.Image, want)
+		}
+	}
+}

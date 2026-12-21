@@ -411,7 +411,7 @@ type cacheFile struct {
 
 // scanCacheVersion guards against reusing a cache written by different scan
 // logic. Bump it whenever scanSystem's output changes.
-const scanCacheVersion = 1
+const scanCacheVersion = 2
 
 type gameExtra struct {
 	Sort, Key, Image, Marquee, Video string
