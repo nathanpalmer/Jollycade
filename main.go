@@ -99,6 +99,9 @@ type App struct {
 	jobsMu    sync.Mutex
 	jobs      map[string]bool
 
+	steamWatch  atomic.Bool // a reclaimFromSteam watch is running
+	steamHinted atomic.Bool // the "turn off Guide Button Focuses Steam" tip was shown
+
 	// Scan cache, for folders whose contents did not change since the last
 	// scan. Only touched by one scan at a time (see scanning).
 	scanStamps map[string]int64

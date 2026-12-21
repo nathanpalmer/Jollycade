@@ -665,21 +665,37 @@ func (a *App) onPad(ev string) {
 // Once Steam has run (a Steam game was played), Steam treats the controller's
 // Guide button as its own and jumps to the front, which on a cabinet is the same
 // press as Exit. Unless a Steam game is what is being played, take the front
-// back for a moment after each Exit press. Turning off "Guide Button Focuses
-// Steam" in Steam's controller settings stops it at the source.
+// back for a few seconds after each Exit press. Asking Windows for the front is
+// not enough: Steam takes it straight back, so its window is minimized. Turning
+// off "Guide Button Focuses Steam" in Steam's controller settings stops it at
+// the source, and the player is told so once.
 func (a *App) reclaimFromSteam(s *Session) {
 	if s != nil && s.g.Sys == "steam" {
 		return
 	}
+	if !a.steamWatch.CompareAndSwap(false, true) {
+		return // one watch at a time, however often Exit is pressed
+	}
 	go func() {
-		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(150 * time.Millisecond) {
+		defer a.steamWatch.Store(false)
+		took := 0
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 			if s != nil && !s.isMenuOpen() { // back in the game: the game owns the front now
 				return
 			}
-			if exe := foregroundExe(); exe == "steam.exe" || exe == "steamwebhelper.exe" {
-				logf("pad: Steam took the front after Exit; bringing Jollycade back")
-				focusUI()
+			exe := foregroundExe()
+			if exe != "steam.exe" && exe != "steamwebhelper.exe" {
+				continue
 			}
+			took++
+			if took == 1 {
+				logf("pad: Steam (%s) took the front after Exit; minimizing it and bringing Jollycade back", exe)
+			}
+			minimizeForeground()
+			focusUI()
+		}
+		if took > 0 && a.steamHinted.CompareAndSwap(false, true) {
+			a.emit("sessionerror", map[string]string{"error": "Steam grabbed the Exit button. In Steam, open Settings > Controller and turn off \"Guide Button Focuses Steam\" to stop this."})
 		}
 	}()
 }

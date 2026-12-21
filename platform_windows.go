@@ -233,6 +233,15 @@ func foregroundExe() string {
 	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
 }
 
+// minimizeForeground minimizes whatever window is in front (never Jollycade's own).
+func minimizeForeground() {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 || fg == uiHWND {
+		return
+	}
+	pShowWindowAsync.Call(fg, 6) // SW_MINIMIZE
+}
+
 func focusProcess(pid int) bool {
 	h := windowOfPID(pid)
 	if h == 0 {
