@@ -2,12 +2,12 @@ package main
 
 import (
 	"archive/zip"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -243,75 +243,33 @@ func (a *App) sevenZip() (string, error) {
 		}
 	}
 	p := a.p("data", "tools", "7zr.exe")
-	if err := a.downloadFile("https://www.7-zip.org/a/7zr.exe", p, nil); err != nil {
+	if err := a.fetchPinned(pinned["7zr"].URL, p, nil); err != nil { // reused once verified
 		return "", fmt.Errorf("no 7-Zip available: %v", err)
 	}
 	return p, nil
 }
 
-type ghRelease struct {
-	Tag    string `json:"tag_name"`
-	Assets []struct {
-		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
-	} `json:"assets"`
-}
-
-func ghReleases(repo string) ([]ghRelease, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases?per_page=10", nil)
-	req.Header.Set("User-Agent", "Jollycade/"+version)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	var rels []ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rels); err != nil {
-		return nil, fmt.Errorf("github releases for %s: %v", repo, err)
-	}
-	return rels, nil
-}
-
-var reMameAsset = regexp.MustCompile(`^mame[0-9]+b_(64bit|x64)\.exe$`)
-
-// installMAME downloads official MAME when there is none (cabinets without a Polycade install to copy from).
+// installMAME downloads the pinned official MAME build when there is none
+// (cabinets without a Polycade install to copy from).
 func (a *App) installMAME() error {
 	if exists(a.mameExe()) {
 		return nil
 	}
-	rels, err := ghReleases("mamedev/mame")
-	if err != nil {
+	d := pinned["mame"]
+	a.status("Downloading MAME " + d.Version + "…")
+	arc := a.p("data", "dl", path.Base(d.URL))
+	if err := a.fetchPinned(d.URL, arc, func(n, t int64) {
+		a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading MAME %s (%d of %d MB)", d.Version, n>>20, t>>20)})
+	}); err != nil {
 		return err
 	}
-	var lastErr error
-	for _, r := range rels {
-		for _, as := range r.Assets {
-			if !reMameAsset.MatchString(strings.ToLower(as.Name)) {
-				continue
-			}
-			a.status("Downloading MAME " + r.Tag + "…")
-			arc := a.p("data", "dl", as.Name)
-			if err := a.downloadFile(as.URL, arc, func(d, t int64) {
-				a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading MAME (%d of %d MB)", d>>20, t>>20)})
-			}); err != nil {
-				lastErr = err
-				continue // another release asset may still work
-			}
-			a.status("Unpacking MAME…")
-			if err := a.extract(arc, a.cfg.MameDir); err != nil {
-				lastErr = err
-				continue
-			}
-			if !exists(a.mameExe()) {
-				lastErr = errors.New("mame.exe missing after unpacking " + as.Name)
-				continue
-			}
-			logf("update: MAME %s installed", r.Tag)
-			return nil
-		}
+	a.status("Unpacking MAME…")
+	if err := a.extract(arc, a.cfg.MameDir); err != nil {
+		return err
 	}
-	if lastErr != nil {
-		return lastErr
+	if !exists(a.mameExe()) {
+		return errors.New("mame.exe missing after unpacking " + path.Base(d.URL))
 	}
-	return errors.New("no MAME download found on GitHub")
+	logf("update: MAME %s installed", d.Version)
+	return nil
 }

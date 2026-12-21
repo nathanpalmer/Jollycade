@@ -21,7 +21,7 @@ var mutationPaths = map[string]bool{
 	"/api/uninstall": true, "/api/fav": true, "/api/pref": true, "/api/launch": true,
 	"/api/session": true, "/api/rescan": true, "/api/update": true, "/api/cores/install": true,
 	"/api/autostart": true, "/api/quit": true, "/api/log": true, "/api/saverpick": true,
-	"/api/open": true, "/api/reset": true, "/api/power": true,
+	"/api/open": true, "/api/reset": true, "/api/power": true, "/api/corechannel": true,
 }
 
 // loopbackOnly refuses requests whose Host is not a loopback name. The server
@@ -72,14 +72,24 @@ func protectAPI(path string, next http.HandlerFunc) http.HandlerFunc {
 // Download hashes must come from a separately trusted source, never the downloaded file itself.
 // Existing emulators are still imported and launched without requiring network downloads.
 func (a *App) downloadFile(rawURL, dst string, progress func(int64, int64)) error {
-	expected := a.cfg.DownloadSHA256[rawURL]
-	client := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	return downloadVerified(downloadClient(), rawURL, dst, a.pinFor(rawURL), progress)
+}
+
+// downloadUnpinned fetches without a hash check. Only the owner's explicit
+// choice of nightly cores uses it: nightly builds change daily, so they cannot
+// be pinned. HTTPS and the other download limits still apply.
+func (a *App) downloadUnpinned(rawURL, dst string, progress func(int64, int64)) error {
+	logf("download WITHOUT a pinned SHA-256 (nightly cores chosen in Settings): %s", rawURL)
+	return download(downloadClient(), rawURL, dst, "", false, progress)
+}
+
+func downloadClient() *http.Client {
+	return &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("too many redirects")
 		}
 		return requireHTTPS(req.URL)
 	}}
-	return downloadVerified(client, rawURL, dst, expected, progress)
 }
 
 func requireHTTPS(u *url.URL) error {
@@ -90,9 +100,13 @@ func requireHTTPS(u *url.URL) error {
 }
 
 func downloadVerified(client *http.Client, rawURL, dst, expected string, progress func(int64, int64)) error {
+	return download(client, rawURL, dst, expected, true, progress)
+}
+
+func download(client *http.Client, rawURL, dst, expected string, verify bool, progress func(int64, int64)) error {
 	digest, err := hex.DecodeString(expected)
-	if err != nil || len(digest) != sha256.Size {
-		return errors.New("download blocked: add a trusted SHA-256 for this exact URL to downloadSHA256 in config.json; existing Polycade emulators still work")
+	if verify && (err != nil || len(digest) != sha256.Size) {
+		return errors.New("download blocked: Jollycade has no trusted SHA-256 for this exact URL (see docs/DOWNLOADS.md); existing Polycade emulators still work")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -150,7 +164,7 @@ func downloadVerified(client *http.Client, rawURL, dst, expected string, progres
 			return readErr
 		}
 	}
-	if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), expected) {
+	if verify && !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), expected) {
 		return errors.New("SHA-256 mismatch: downloaded file was rejected")
 	}
 	if err = out.Sync(); err != nil {

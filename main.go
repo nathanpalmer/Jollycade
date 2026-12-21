@@ -40,7 +40,8 @@ type Config struct {
 	ImportFrom     string            `json:"importEmulatorsFrom"`
 	PolycadeAPI    string            `json:"polycadeApi,omitempty"`
 	Fullscreen     bool              `json:"fullscreen"`
-	CoreURL        string            `json:"coreDownloadUrl"`
+	CoreURL        string            `json:"coreDownloadUrl,omitempty"` // empty: cores come from the pinned "cores" bundle
+	NightlyCores   bool              `json:"nightlyCores,omitempty"`    // owner's choice: nightly cores, which cannot be verified
 	RetroArchURL   string            `json:"retroarchDownloadUrl"`
 	FolderMap      map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
 	NoPC           bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
@@ -268,8 +269,7 @@ func (a *App) loadConfig() {
 		OpenBORExe:   a.p("emulators", "openbor", "OpenBOR.exe"),
 		ImportFrom:   defaultImportFrom(),
 		Fullscreen:   true,
-		CoreURL:      "https://buildbot.libretro.com/nightly/windows/x86_64/latest/",
-		RetroArchURL: "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch.7z",
+		RetroArchURL: pinned["retroarch"].URL,
 	}
 	path := a.p("config.json")
 	if b, err := os.ReadFile(path); err == nil {
@@ -283,6 +283,9 @@ func (a *App) loadConfig() {
 			}
 		}
 	}
+	if a.cfg.CoreURL == legacyNightlyCoreURL { // the old default: unpinnable, replaced by the pinned cores bundle
+		a.cfg.CoreURL = ""
+	}
 	a.saveConfig() // also adds settings introduced by newer versions
 }
 
@@ -294,6 +297,7 @@ func (a *App) loadConfig() {
 //	FolderMap    -> folderSystem / setFolderSystem
 //	RetroArchDir -> retroArchDir / setRetroArchDir
 //	OpenBORExe   -> openborExe / setOpenborExe
+//	NightlyCores -> nightlyCores / setNightlyCores
 func (a *App) romRoots() []string {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
@@ -345,6 +349,19 @@ func (a *App) openborExe() string {
 func (a *App) setOpenborExe(exe string) {
 	a.cfgMu.Lock()
 	a.cfg.OpenBORExe = exe
+	a.saveConfigLocked()
+	a.cfgMu.Unlock()
+}
+
+func (a *App) nightlyCores() bool {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.cfg.NightlyCores
+}
+
+func (a *App) setNightlyCores(on bool) {
+	a.cfgMu.Lock()
+	a.cfg.NightlyCores = on
 	a.saveConfigLocked()
 	a.cfgMu.Unlock()
 }
@@ -623,6 +640,10 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true})
+	})
+	h("/api/corechannel", func(w http.ResponseWriter, r *http.Request) {
+		a.setNightlyCores(r.URL.Query().Get("nightly") == "1")
+		writeJSON(w, map[string]any{"ok": true, "nightly": a.nightlyCores()})
 	})
 	h("/api/autostart", func(w http.ResponseWriter, r *http.Request) {
 		err := setAutostart(r.URL.Query().Get("on") == "1")

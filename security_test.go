@@ -63,6 +63,14 @@ func TestVerifiedDownload(t *testing.T) {
 	if err := downloadVerified(srv.Client(), "http://example.com/file", dst, expected, nil); err == nil {
 		t.Fatal("HTTP accepted")
 	}
+	// the nightly-cores path: no hash, but still HTTPS only
+	nightly := filepath.Join(t.TempDir(), "core.zip")
+	if err := download(srv.Client(), srv.URL, nightly, "", false, nil); err != nil {
+		t.Fatalf("unpinned download: %v", err)
+	}
+	if err := download(srv.Client(), "http://example.com/core.zip", nightly, "", false, nil); err == nil {
+		t.Fatal("unpinned download accepted HTTP")
+	}
 }
 
 // A page on another site that rebinds its DNS name to 127.0.0.1 sends that name as Host.

@@ -80,9 +80,12 @@ For emulation, your own BIOS files and working existing cores may still be neces
   The Start menu shortcut is Jollycade Local Trial, separate from any upstream install.
 - Mutating local API routes require POST, an application header, and a same-origin
   browser request. Random token generation errors stop startup. Referrers are suppressed.
-- Executable and core downloads require HTTPS and an exact URL-to-SHA-256 pin in
-  config.json. Missing pins and mismatches fail before installing anything. No pins
-  are shipped: use existing cabinet emulators for this trial. Existing emulator
+- Executable and core downloads require HTTPS and an exact URL-to-SHA-256 pin. Pins
+  for fixed versions of RetroArch, its stable cores, MAME and 7zr ship in
+  downloads.json (docs/DOWNLOADS.md says where each hash was checked); config.json
+  pins add to or override them. Missing pins and mismatches fail before installing
+  anything. The one exception is "Core Builds: nightly" in Settings, an explicit
+  owner choice that downloads nightly cores without a hash check. Existing emulator
   imports and installed Program Files 7-Zip remain trusted local inputs.
 - Downloaded extractor caches are reverified before use. New downloads have a size
   limit and timeout, reject HTTPS-to-HTTP redirects, and use temporary files.
@@ -92,7 +95,8 @@ For emulation, your own BIOS files and working existing cores may still be neces
 
 ## Verified executable downloads
 
-Only if you separately trust a particular archive, add a pin to the generated config:
+The shipped pins are in downloads.json. To add or replace one on a single cabinet,
+and only if you separately trust that archive, add it to the generated config:
 
 ```json
 "downloadSHA256": {
@@ -101,8 +105,8 @@ Only if you separately trust a particular archive, add a pin to the generated co
 ```
 
 The example is explanatory, not a working pin. Never copy a hash calculated from an
-untrusted download just to bypass a warning. Nightly core changes require fresh trusted
-pins. Existing locally installed emulators and cores are not independently audited.
+untrusted download just to bypass a warning. Nightly cores cannot be pinned;
+choosing them in Settings skips verification for cores. Existing locally installed emulators and cores are not independently audited.
 
 ## Provenance and limits
 

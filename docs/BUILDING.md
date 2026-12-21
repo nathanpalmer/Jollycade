@@ -13,7 +13,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsg
 
 - `-H windowsgui` stops a console window opening.
 - `build-local.ps1` regenerates `rsrc_windows_amd64.syso` from `icon.ico` with pinned `github.com/akavel/rsrc@v0.10.2`. It verifies dependencies, hashes the source inputs, embeds the manifest hash, and checks two builds for identical output.
-- `go.mod` uses `golang.org/x/sys v0.28.0` directly. Executable/core downloads at runtime require separately trusted URL-to-SHA-256 pins; see `LOCAL-BUILD.md`.
+- `go.mod` uses `golang.org/x/sys v0.28.0` directly. Executable/core downloads at runtime are pinned by URL and SHA-256 in `downloads.json`; see [DOWNLOADS.md](DOWNLOADS.md).
 - The UI in `ui/` is embedded with `go:embed`. There is no JavaScript build step and no npm.
 
 ## Run without Windows (development)

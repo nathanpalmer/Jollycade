@@ -668,7 +668,12 @@ async function renderSection() {
 
   else if (id === 'emus') {
     const h = await api('health'); if (tok !== secTok) return; S.health = h;
-    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : 'Requires trusted hashes in config.json', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
+    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : 'verified downloads', async () => { await api('update'); toast('Downloading RetroArch, MAME and missing cores…'); });
+    if (!h.coreUrl) add('Core Builds', h.nightlyCores ? 'nightly (not verified)' : 'stable ' + (h.coreVersion || '') + ' (verified)', async () => {
+      const on = !h.nightlyCores;
+      if (on && !await ask('Use nightly cores?', 'Nightly cores are the newest builds, but they change every day, so Jollycade cannot check them against a known hash. Stable cores are checked.', [['Cancel', 0], ['Use Nightly', 1]])) return;
+      await api('corechannel', { nightly: on ? 1 : 0 }); again();
+    });
     btns = group('Reset');
     const kept = ' Nothing is deleted. The current files move to the backup folder.';
     add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' + kept));

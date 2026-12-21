@@ -1,0 +1,28 @@
+{
+  "_comment": "Pinned emulator downloads shipped with Jollycade. Every hash was checked against a source independent of the download itself; see docs/DOWNLOADS.md before changing one.",
+  "retroarch": {
+    "version": "1.22.2",
+    "url": "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch.7z",
+    "sha256": "b2139b1d0f9d4526dc6b5ce23cbb3efdc766096fa6f2c3df016818b486ac6372",
+    "source": "Scoop Extras bucket/retroarch.json (commit e3ca4fc719, 2026-01-19); matched a fresh download on 2026-12-21"
+  },
+  "cores": {
+    "version": "1.22.2",
+    "url": "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch_cores.7z",
+    "sha256": "86b871e11b9b4772ac644b40a38f2c8e9449da1f355eae7da08aa061148547b0",
+    "inner": "RetroArch-Win64/cores",
+    "source": "FIRST SEEN, NOT INDEPENDENTLY CONFIRMED: libretro publishes no checksum and no third-party pin was found. Hash of a download on 2026-12-21 (Last-Modified 2025-11-20, the 1.22.2 release date). Guards against later changes only."
+  },
+  "mame": {
+    "version": "0.289",
+    "url": "https://github.com/mamedev/mame/releases/download/mame0289/mame0289b_x64.exe",
+    "sha256": "a1aa7912168c9d1b05e611906bc21b8b9be3935822aead36d12a1da363150b7d",
+    "source": "SHA256SUMS published with the mame0289 release, and GitHub's asset digest; matched a fresh download on 2026-12-21"
+  },
+  "7zr": {
+    "version": "26.06",
+    "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
+    "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc",
+    "source": "GitHub's asset digest for the ip7z/7zip 26.06 release; matched a fresh download on 2026-12-21"
+  }
+}

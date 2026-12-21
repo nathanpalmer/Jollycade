@@ -16,7 +16,7 @@ try {
  & $GoExe run github.com/akavel/rsrc@v0.10.2 -ico icon.ico -arch amd64 -o rsrc_windows_amd64.syso
  if ($LASTEXITCODE) { throw 'Resource generation failed' }
  $inputFiles = Get-ChildItem -LiteralPath $PSScriptRoot -File -Recurse | Where-Object {
-  $_.FullName -notmatch '[\\/]release[\\/]' -and $_.Extension -in '.go','.mod','.sum','.js','.css','.html','.woff','.ico','.syso','.ps1','.md','.txt'
+  $_.FullName -notmatch '[\\/]release[\\/]' -and $_.Extension -in '.go','.mod','.sum','.js','.css','.html','.woff','.ico','.syso','.ps1','.md','.txt','.json'
  } | Sort-Object FullName
  $sourceLines = foreach ($file in $inputFiles) {
   $rel = [IO.Path]::GetRelativePath($PSScriptRoot, $file.FullName).Replace('\','/')

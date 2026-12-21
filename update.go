@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -36,12 +37,22 @@ func (a *App) extract(archive, dir string) error {
 	if strings.HasSuffix(strings.ToLower(archive), ".zip") {
 		return unzip(archive, dir)
 	}
+	return a.extractFiles(archive, dir, nil)
+}
+
+// extractFiles unpacks archive into dir with 7-Zip: everything, or only the
+// named entries (archive paths with forward slashes).
+func (a *App) extractFiles(archive, dir string, names []string) error {
 	seven, err := a.sevenZip()
 	if err != nil {
 		return err
 	}
 	os.MkdirAll(dir, 0o755)
-	cmd := exec.Command(seven, "x", archive, "-o"+dir, "-y")
+	args := []string{"x", archive, "-o" + dir, "-y"}
+	for _, n := range names {
+		args = append(args, filepath.FromSlash(n))
+	}
+	cmd := exec.Command(seven, args...)
 	procAttr(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -104,9 +115,8 @@ func (a *App) updateRetroArch() error {
 		return nil
 	}
 	arc := a.p("data", "dl", "RetroArch-"+ver+".7z")
-	// Always download: an archive already on disk has not been checked against
-	// the pinned SHA-256, and reusing it would skip the verification entirely.
-	err := a.downloadFile(url, arc, func(d, t int64) {
+	// An archive already on disk is reused only if it hashes to the pin.
+	err := a.fetchPinned(url, arc, func(d, t int64) {
 		a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading RetroArch %s (%d of %d MB)", ver, d>>20, t>>20)})
 	})
 	if err != nil {
@@ -140,46 +150,33 @@ func (a *App) updateRetroArch() error {
 	return nil
 }
 
+// installOpenBOR installs OpenBOR only from a pinned download. Its releases are
+// RAR archives with no published checksum, so builds ship without a pin and an
+// owner who wants OpenBOR sets openborExe in config.json to their own copy.
 func (a *App) installOpenBOR() error {
 	if exists(a.openborExe()) {
 		return nil
 	}
-	rels, err := ghReleases("DCurrent/openbor")
-	if err != nil {
+	d, ok := pinned["openbor"]
+	if !ok {
+		return errors.New("no verified OpenBOR download; install OpenBOR yourself and set openborExe in config.json")
+	}
+	a.status("Downloading OpenBOR " + d.Version + "…")
+	arc := a.p("data", "dl", path.Base(d.URL))
+	if err := a.fetchPinned(d.URL, arc, nil); err != nil {
 		return err
 	}
-	var lastErr error
-	for _, r := range rels {
-		for _, as := range r.Assets {
-			n := strings.ToLower(as.Name)
-			if !(strings.HasSuffix(n, ".7z") || strings.HasSuffix(n, ".zip")) {
-				continue
-			}
-			a.status("Downloading OpenBOR " + r.Tag + "…")
-			arc := a.p("data", "dl", as.Name)
-			if err := a.downloadFile(as.URL, arc, nil); err != nil {
-				lastErr = err
-				continue
-			}
-			dir := a.p("emulators", "openbor")
-			if err := a.extract(arc, dir); err != nil {
-				lastErr = err
-				continue
-			}
-			exe := findFile(dir, "OpenBOR.exe", "win")
-			if exe == "" {
-				lastErr = errors.New("OpenBOR.exe not found in " + as.Name)
-				continue
-			}
-			a.setOpenborExe(exe)
-			logf("update: OpenBOR %s installed at %s", r.Tag, exe)
-			return nil
-		}
+	dir := a.p("emulators", "openbor")
+	if err := a.extract(arc, dir); err != nil {
+		return err
 	}
-	if lastErr != nil {
-		return lastErr
+	exe := findFile(dir, "OpenBOR.exe", "win")
+	if exe == "" {
+		return errors.New("OpenBOR.exe not found in " + path.Base(d.URL))
 	}
-	return errors.New("no OpenBOR download found on GitHub")
+	a.setOpenborExe(exe)
+	logf("update: OpenBOR %s installed at %s", d.Version, exe)
+	return nil
 }
 
 // updateEverything: RetroArch, then missing cores, then OpenBOR. Runs only when asked from Settings.

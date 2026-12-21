@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -102,7 +103,8 @@ func (a *App) health() map[string]any {
 		rows = append(rows, row)
 	}
 	return map[string]any{"systems": rows, "ready": ready, "total": total, "missingCores": uniq(needCores), "unknownFolders": unk,
-		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL}
+		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL,
+		"nightlyCores": a.nightlyCores(), "coreVersion": pinned["cores"].Version}
 }
 
 func uniq(in []string) []string {
@@ -825,23 +827,50 @@ func (a *App) installMissingCores() {
 	a.emit("cores", map[string]any{"msg": "", "done": true, "installed": ok, "wanted": want})
 }
 
-func (a *App) installCores() (int, int) {
+// legacyNightlyCoreURL was the default coreDownloadUrl up to 1.6.0. Nightly
+// builds change daily, so no pin can cover them; configs holding it move to
+// the pinned stable cores bundle.
+const legacyNightlyCoreURL = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/"
+
+// corePrefs is each missing core's system preference list (first choice first).
+func (a *App) corePrefs() [][]string {
 	h := a.health()
 	need, _ := h["missingCores"].([]string)
-	okN := 0
-	for i, first := range need {
-		// find the system's preference list for this core
-		var prefs []string
+	out := make([][]string, 0, len(need))
+	for _, first := range need {
+		prefs := []string{first}
 		for _, s := range systems {
 			if len(s.Cores) > 0 && s.Cores[0] == first {
 				prefs = s.Cores
 				break
 			}
 		}
+		out = append(out, prefs)
+	}
+	return out
+}
+
+func (a *App) installCores() (int, int) {
+	wanted := a.corePrefs()
+	if len(wanted) == 0 {
+		return 0, 0
+	}
+	// Where cores come from: a coreDownloadUrl the owner set (one zip per core,
+	// pinned in config.json), else nightly builds if chosen in Settings (not
+	// verifiable), else the pinned stable bundle.
+	base, unpinned := a.cfg.CoreURL, false
+	if base == "" {
+		if !a.nightlyCores() {
+			return a.installCoresFromBundle(wanted), len(wanted)
+		}
+		base, unpinned = legacyNightlyCoreURL, true
+	}
+	okN := 0
+	for i, prefs := range wanted {
 		done := false
 		for _, c := range prefs {
-			a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading %s (%d of %d)", c, i+1, len(need))})
-			if err := a.installCore(c); err != nil {
+			a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading %s (%d of %d)", c, i+1, len(wanted))})
+			if err := a.installCore(base, c, unpinned); err != nil {
 				logf("core %s: %v", c, err)
 				continue
 			}
@@ -852,13 +881,75 @@ func (a *App) installCores() (int, int) {
 			okN++
 		}
 	}
-	return okN, len(need)
+	return okN, len(wanted)
 }
 
-func (a *App) installCore(core string) error {
-	url := a.cfg.CoreURL + core + "_libretro.dll.zip"
+// installCoresFromBundle unpacks the wanted cores from the pinned RetroArch
+// stable cores archive: one download with one checked hash, instead of a
+// nightly zip per core that nobody can pin.
+func (a *App) installCoresFromBundle(wanted [][]string) int {
+	b, ok := pinned["cores"]
+	if !ok {
+		logf("cores: no pinned cores download in this build")
+		a.status("This build has no verified core download. Copy cores into RetroArch's cores folder by hand.")
+		return 0
+	}
+	arc := a.p("data", "dl", "RetroArch_cores-"+b.Version+".7z")
+	err := a.fetchPinned(b.URL, arc, func(d, t int64) {
+		a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading RetroArch %s cores (%d of %d MB)", b.Version, d>>20, t>>20)})
+	})
+	if err != nil {
+		logf("cores: %v", err)
+		a.status("Core download failed: " + err.Error())
+		return 0
+	}
+	tmp := a.p("data", "dl", "cores-"+b.Version)
+	os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp)
+	var names []string
+	for _, prefs := range wanted {
+		for _, c := range prefs {
+			names = append(names, path.Join(b.Inner, c+"_libretro.dll"))
+		}
+	}
+	a.status("Unpacking cores…")
+	if err := a.extractFiles(arc, tmp, names); err != nil {
+		logf("cores: %v", err) // some names may be absent from the bundle; use whatever was unpacked
+	}
+	okN := 0
+	for _, prefs := range wanted {
+		for _, c := range prefs {
+			src := filepath.Join(tmp, filepath.FromSlash(b.Inner), c+"_libretro.dll")
+			if !exists(src) {
+				continue
+			}
+			dst := a.corePath(c)
+			os.MkdirAll(filepath.Dir(dst), 0o755)
+			if err := copyFile(src, dst+".part"); err != nil {
+				logf("core %s: %v", c, err)
+				os.Remove(dst + ".part")
+				continue
+			}
+			if err := os.Rename(dst+".part", dst); err != nil {
+				logf("core %s: %v", c, err)
+				continue
+			}
+			logf("core %s installed from RetroArch %s cores", c, b.Version)
+			okN++
+			break
+		}
+	}
+	return okN
+}
+
+func (a *App) installCore(base, core string, unpinned bool) error {
+	url := base + core + "_libretro.dll.zip"
 	arc := a.p("data", "dl", core+"_libretro.dll.zip")
-	if err := a.downloadFile(url, arc, nil); err != nil {
+	fetch := a.downloadFile
+	if unpinned {
+		fetch = a.downloadUnpinned
+	}
+	if err := fetch(url, arc, nil); err != nil {
 		return err
 	}
 	zr, err := zip.OpenReader(arc)
