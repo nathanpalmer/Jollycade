@@ -86,9 +86,12 @@ func procAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW: no console flash
 }
 
-func runUI(url, dataPath string, fullscreen bool) {
-	if runBrowserUI(url, dataPath, fullscreen) {
-		return
+// runUI shows the UI until its window closes. It returns true only when the
+// window went away because something failed, so the caller may restart it;
+// closing the window (Alt+F4) or Quit ends Jollycade.
+func runUI(url, dataPath string, fullscreen bool) (crashed bool) {
+	if handled, crashed := runBrowserUI(url, dataPath, fullscreen); handled {
+		return crashed
 	}
 	os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required") // lets the menu tones play when only the control panel is used
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -99,7 +102,7 @@ func runUI(url, dataPath string, fullscreen bool) {
 	})
 	if w == nil {
 		logf("could not create the WebView2 window (is the WebView2 runtime installed?)")
-		return
+		return false
 	}
 	defer w.Destroy()
 	uiView = w
@@ -114,7 +117,8 @@ func runUI(url, dataPath string, fullscreen bool) {
 	}
 	w.Navigate(url)
 	forceForeground(uiHWND)
-	w.Run()
+	w.Run() // returns when the window is closed; a WebView2 crash leaves the window open
+	return false
 }
 
 func quitUI() {
@@ -205,6 +209,28 @@ func windowOfPID(pid int) uintptr {
 		return true
 	})
 	return found
+}
+
+func processHasWindow(pid int) bool { return windowOfPID(pid) != 0 }
+
+// foregroundExe is the lower-case file name of the program that owns the
+// foreground window, or "" when it cannot be told.
+func foregroundExe() string {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 {
+		return ""
+	}
+	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pidOfWindow(fg)))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(proc)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(proc, 0, &buf[0], &n) != nil {
+		return ""
+	}
+	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
 }
 
 func focusProcess(pid int) bool {

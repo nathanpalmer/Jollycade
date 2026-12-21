@@ -239,13 +239,13 @@ func main() {
 		fmt.Println(url)
 		select {}
 	}
-	// Keep the cabinet usable if the UI window dies (browser crash, webview
-	// failure). A deliberate quit sets uiQuitRequested, so only real crashes
-	// restart, and only a couple of times.
+	// Keep the cabinet usable if the UI dies (a browser crash). Closing the
+	// window on purpose (Alt+F4, Quit, install/uninstall) ends Jollycade; only
+	// a crash restarts it, and only a couple of times.
 	const maxUIRestarts = 2
 	for attempt := 0; ; attempt++ {
-		runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
-		if uiQuitRequested.Load() || attempt >= maxUIRestarts {
+		crashed := runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
+		if !crashed || uiQuitRequested.Load() || attempt >= maxUIRestarts {
 			break
 		}
 		logf("ui: window closed unexpectedly, restarting (%d of %d)", attempt+1, maxUIRestarts)

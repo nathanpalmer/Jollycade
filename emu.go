@@ -513,22 +513,37 @@ func (a *App) launch(id, mode string) error {
 	}
 	s := &Session{g: g, sys: sys, cmd: cmd, started: time.Now(), done: make(chan struct{}), logPath: logPath}
 	a.sess = s
-	if sys.Emu == "mame" {
-		go func() {
-			for i := 0; i < 100; i++ {
-				select {
-				case <-s.done:
-					return
-				default:
-				}
-				if fullscreenGame(cmd.Process.Pid) {
-					a.focusSessionGame(s)
-					return
-				}
-				time.Sleep(100 * time.Millisecond)
+	// Hand the foreground to the game once its window exists. Jollycade is not
+	// the foreground process (the browser is), so Windows may otherwise open
+	// the game behind the menu: the sound plays but the screen shows Jollycade.
+	go func() {
+		pid := cmd.Process.Pid
+		for i := 0; i < 150; i++ { // up to 15 s for a slow core or a big ROM
+			select {
+			case <-s.done:
+				return
+			default:
 			}
-		}()
-	}
+			up := false
+			if sys.Emu == "mame" {
+				up = fullscreenGame(pid)
+			} else {
+				up = processHasWindow(pid)
+			}
+			if up {
+				a.focusSessionGame(s)
+				// RetroArch replaces its window when it switches to fullscreen; check again once it settles.
+				time.AfterFunc(1500*time.Millisecond, func() {
+					if uiIsForeground() {
+						a.focusSessionGame(s)
+					}
+				})
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		logf("launch: %s never showed a window", g.Title)
+	}()
 	if control != nil {
 		s.mameWriter = control
 	}
@@ -578,8 +593,8 @@ func (a *App) onPad(ev string) {
 	a.seMu.Lock()
 	s := a.sess
 	a.seMu.Unlock()
-	if strings.HasPrefix(ev, "nav:") { // stick and buttons drive the menus whenever no game owns them
-		if (s == nil || s.isMenuOpen()) && uiIsForeground() {
+	if strings.HasPrefix(ev, "nav:") { // stick and buttons drive Jollycade whenever its window is in front
+		if uiIsForeground() {
 			a.emit("pad", map[string]any{"a": ev[4:]})
 		}
 		return
@@ -587,6 +602,7 @@ func (a *App) onPad(ev string) {
 	if ev != "menu" {
 		return
 	}
+	defer a.reclaimFromSteam(s)
 	if s == nil {
 		a.seMu.Lock()
 		tool := a.tool
@@ -604,6 +620,28 @@ func (a *App) onPad(ev string) {
 		focusUI()
 		a.emit("sessionerror", map[string]string{"error": err.Error()})
 	}
+}
+
+// Once Steam has run (a Steam game was played), Steam treats the controller's
+// Guide button as its own and jumps to the front, which on a cabinet is the same
+// press as Exit. Unless a Steam game is what is being played, take the front
+// back for a moment after each Exit press. Turning off "Guide Button Focuses
+// Steam" in Steam's controller settings stops it at the source.
+func (a *App) reclaimFromSteam(s *Session) {
+	if s != nil && s.g.Sys == "steam" {
+		return
+	}
+	go func() {
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(150 * time.Millisecond) {
+			if s != nil && !s.isMenuOpen() { // back in the game: the game owns the front now
+				return
+			}
+			if exe := foregroundExe(); exe == "steam.exe" || exe == "steamwebhelper.exe" {
+				logf("pad: Steam took the front after Exit; bringing Jollycade back")
+				focusUI()
+			}
+		}
+	}()
 }
 
 func (a *App) openMenu(s *Session) error {

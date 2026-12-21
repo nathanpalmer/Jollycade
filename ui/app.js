@@ -432,18 +432,28 @@ async function launch(id, title, mode) {
   const r = await api('launch', { id, mode });
   if (!r.ok) { hidePlaying(); toast('Could not start ' + title + '.\n' + r.error, true); }
 }
-function showPlaying(title, sub, running) {
+// The screen behind a running game. It is only seen while the game is starting,
+// or if the game ever ends up behind Jollycade: the pause menu is separate
+// (the Exit button). So it offers just bringing the game forward, or stopping it.
+let playingT = 0;
+function showPlaying(title, sub, running, starting) {
   hidePlaying();
-  const n = el('div', 'ov playing'); n.append(el('h2', '', title), el('p', '', sub));
+  const n = el('div', 'ov playing'), msg = el('p', '', sub || '');
+  n.append(el('h2', '', title), msg);
   if (running) {
+    const spin = el('div', 'spinner');
+    if (starting) { n.prepend(spin); msg.textContent = 'Starting…'; }
+    else msg.textContent = 'The game is running behind this screen.';
     const btns = el('div', 'btns');
     const mk = (label, cmd, after) => { const x = el('button', 'btn'); x.append(el('span', 'lbl', label)); x.onclick = () => { api('session', { cmd }); if (after) showPlaying(title, after); }; btns.append(x); };
-    mk('Return to Game', 'resume'); mk('Pause Menu', 'menu'); mk('Close Game', 'exit', S.session && S.session.emu === 'pc' ? 'Closing…' : 'Saving and closing…');
+    mk('Show Game', 'resume');
+    mk('Close Game', 'exit', S.session && S.session.emu === 'pc' ? 'Closing…' : 'Saving and closing…');
     n.append(btns);
+    if (starting) playingT = setTimeout(() => { spin.remove(); msg.textContent = 'Taking a while? Show Game brings it to the front. Close Game stops it.'; }, 12000);
   } else n.prepend(el('div', 'spinner'));
-  playingOv = pushOverlay(n, { lock: !running, cols: 3, name: 'playing' });
+  playingOv = pushOverlay(n, { lock: !running, cols: 2, name: 'playing' });
 }
-function hidePlaying() { if (playingOv) { popOverlay(playingOv); playingOv = null; } }
+function hidePlaying() { clearTimeout(playingT); if (playingOv) { popOverlay(playingOv); playingOv = null; } }
 function closeMenu() { if (menuOv) { popOverlay(menuOv); menuOv = null; } }
 let menuInputReadyAt = 0;
 function openMenu(sess, states) {
@@ -899,7 +909,7 @@ function listen() {
     else if (type === 'library') { await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true); }
     else if (type === 'cores') { S.coreMsg = data.msg; setStatus(); if (data.done) { const pr = data.problems || []; toast(pr.length ? 'Finished with problems:\n' + pr.join('\n') : `Emulators are up to date (${data.installed} of ${data.wanted} cores installed)`, pr.length > 0 || data.installed < data.wanted); if (S.view === 'settings') showSettings(true); } }
     else if (type === 'session') {
-      if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); if (!menuOv) showPlaying(data.session.title, 'Now playing. Press Exit for the pause menu.', true); }
+      if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); if (!menuOv) showPlaying(data.session.title, '', true, true); }
       else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } else queueMarquee(''); }
     }
     else if (type === 'sessionerror') toast(data.error, true);
@@ -907,7 +917,7 @@ function listen() {
     else if (type === 'state') toast(data.msg, !data.ok);
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
-    else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, 'Now playing. Press Exit for the pause menu.', true); } }
+    else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }
   };
 }
 function lastLine(log) { const l = (log || '').trim().split(/\r?\n/).filter(Boolean); return (l[l.length - 1] || 'See data\\last-run.log for details.').slice(0, 160); }
@@ -915,7 +925,7 @@ function lastLine(log) { const l = (log || '').trim().split(/\r?\n/).filter(Bool
 (async function start() {
   await loadBoot(); listen(); armIdle();
   api('tune').then(r => { tune = r.sounds || []; S.tuneSource = r.source; }).catch(() => {});
-  if (S.boot.session) { S.session = S.boot.session; showPlaying(S.boot.session.title, 'Now playing. Press Exit for the pause menu.', true); }
+  if (S.boot.session) { S.session = S.boot.session; showPlaying(S.boot.session.title, '', true); }
   await loadView();
   if (S.boot.state.setup) runSetup();
 })();

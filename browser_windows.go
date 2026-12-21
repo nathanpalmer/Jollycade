@@ -19,14 +19,14 @@ var browserRequestQuit func()
 var browserFullscreen bool
 var browserPrimary DisplayArea
 
-// browserBroken is set once the browser window failed to appear or died soon
-// after appearing; from then on runBrowserUI declines, so the UI watchdog's
-// restart lands in WebView2 instead of the same broken browser.
+// browserBroken is set once the browser window failed to appear or the browser
+// crashed soon after appearing; from then on runBrowserUI declines, so the UI
+// watchdog's restart lands in WebView2 instead of the same broken browser.
 var browserBroken bool
 
 const (
 	browserShowTimeout = 30 * time.Second // a window that has not appeared by now never will
-	browserMinLifetime = 30 * time.Second // a window gone sooner than this counts as a crash
+	browserMinLifetime = 30 * time.Second // a crash sooner than this means the browser is unusable here
 )
 
 var pGetWindowText = user32.NewProc("GetWindowTextW")
@@ -65,12 +65,16 @@ func browserWindowNamed(exe, title string) uintptr {
 }
 
 // Use a separate browser profile without weakening sandboxing or opening debugging ports.
-func runBrowserUI(url, dataPath string, fullscreen bool) bool {
+// runBrowserUI shows the UI in an installed browser. handled is false when no
+// browser could show it (the caller falls back to WebView2). crashed is true
+// when the window went away because the browser failed, not because someone
+// closed it (Alt+F4, the window's close button) or Jollycade asked it to quit.
+func runBrowserUI(url, dataPath string, fullscreen bool) (handled, crashed bool) {
 	browserMu.Lock()
 	broken := browserBroken
 	browserMu.Unlock()
 	if broken {
-		return false
+		return false, false
 	}
 	candidates := []string{
 		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -100,7 +104,11 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 			logf("browser UI start: %v", err)
 			continue
 		}
-		go cmd.Wait()
+		// A browser closed by its user exits cleanly; one that crashed does not.
+		// (A launcher that hands off to another process also exits cleanly, early.)
+		procDone := make(chan struct{})
+		var procErr error
+		go func() { procErr = cmd.Wait(); close(procDone) }()
 		quit := make(chan struct{})
 		var once sync.Once
 		browserMu.Lock()
@@ -130,7 +138,7 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 				pPostMessage.Call(mh, wmClose, 0, 0)
 			}
 		}
-		fail := func(why string) bool {
+		fail := func(why string) (bool, bool) {
 			logf("browser UI: %s; using WebView2 from now on", why)
 			browserMu.Lock()
 			browserBroken = true
@@ -139,7 +147,7 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 			if cmd.Process != nil {
 				cmd.Process.Kill()
 			}
-			return false
+			return false, false
 		}
 		tick := time.NewTicker(200 * time.Millisecond)
 		defer tick.Stop()
@@ -150,7 +158,7 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 				if h := browserWindow(exe); h != 0 {
 					closeProcessWindow(pidOfWindow(h))
 				}
-				return true
+				return true, false
 			case <-tick.C:
 				if hasMarquee && marqueeHWND == 0 {
 					if mh := browserWindowNamed(exe, "Jollycade Marquee"); mh != 0 {
@@ -171,11 +179,27 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 					if gone.IsZero() {
 						gone = time.Now()
 					} else if time.Since(gone) > 2*time.Second {
+						select { // give a closing browser a moment to exit
+						case <-procDone:
+						case <-time.After(5 * time.Second):
+						}
+						select {
+						case <-procDone:
+							if procErr == nil {
+								logf("UI: browser window closed")
+								closeMarquee()
+								return true, false
+							}
+							logf("UI: browser exited with %v", procErr)
+						default:
+							logf("UI: browser window gone but the browser is still running; restarting it")
+							cmd.Process.Kill()
+						}
 						if gone.Sub(shown) < browserMinLifetime {
-							return fail(fmt.Sprintf("window closed %s after it appeared", gone.Sub(shown).Round(time.Second)))
+							return fail(fmt.Sprintf("browser failed %s after its window appeared", gone.Sub(shown).Round(time.Second)))
 						}
 						closeMarquee()
-						return true
+						return true, true
 					}
 				} else if time.Since(started) > browserShowTimeout {
 					return fail("window never appeared")
@@ -183,7 +207,7 @@ func runBrowserUI(url, dataPath string, fullscreen bool) bool {
 			}
 		}
 	}
-	return false
+	return false, false
 }
 
 func restoreBrowserFullscreen() {

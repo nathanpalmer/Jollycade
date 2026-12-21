@@ -7,16 +7,18 @@ import (
 	"os/exec"
 )
 
-func defaultImportFrom() string                   { return "" }
-func procAttr(cmd *exec.Cmd)                      {}
-func runUI(url, dataPath string, fullscreen bool) {}
-func quitUI()                                     {}
-func focusUI()                                    {}
-func minimizeProcessForMenu(pid int)              {}
-func focusProcess(pid int) bool                   { return false }
-func fullscreenGame(pid int) bool                 { return false }
-func closeProcessWindow(pid int)                  {}
-func resumeProcess(pid int)                       {}
+func defaultImportFrom() string                        { return "" }
+func procAttr(cmd *exec.Cmd)                           {}
+func runUI(url, dataPath string, fullscreen bool) bool { return false }
+func quitUI()                                          {}
+func focusUI()                                         {}
+func minimizeProcessForMenu(pid int)                   {}
+func focusProcess(pid int) bool                        { return false }
+func processHasWindow(pid int) bool                    { return false }
+func foregroundExe() string                            { return "" }
+func fullscreenGame(pid int) bool                      { return false }
+func closeProcessWindow(pid int)                       {}
+func resumeProcess(pid int)                            {}
 func padWatcher(cb func(string)) {
 	if os.Getenv("JOLLYCADE_FAKE_PAD") != "" { // tests: one pad with A and Right held, left trigger half down
 		setPad(0, padState{true, 0x1008, 128, 0, 0, 0})

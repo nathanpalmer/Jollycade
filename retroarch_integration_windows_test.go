@@ -34,7 +34,7 @@ func TestInstalledRetroArchPauseResumeExit(t *testing.T) {
 		server := httptest.NewServer(mux)
 		t.Cleanup(server.Close)
 		done := make(chan bool, 1)
-		go func() { done <- runBrowserUI(server.URL+"/test/", a.p("data", "webview"), true) }()
+		go func() { handled, _ := runBrowserUI(server.URL+"/test/", a.p("data", "webview"), true); done <- handled }()
 		t.Cleanup(func() {
 			quitBrowserUI()
 			select {
