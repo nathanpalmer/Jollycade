@@ -133,14 +133,16 @@ func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
 		}
 		writeJSON(w, res)
 		if err == nil {
+			uiQuitRequested.Store(true)
 			go func() { time.Sleep(300 * time.Millisecond); quitUI() }()
 		}
 	})
 	h("/api/uninstall", func(w http.ResponseWriter, r *http.Request) {
-		setAutostart(false) // also puts Polycade's own startup entry back
+		setAutostart(false) // removes Jollycade's own startup entry
 		removeShortcut()
 		logf("uninstall: startup entry and Start menu shortcut removed")
 		ok(w)
+		uiQuitRequested.Store(true)
 		go func() { time.Sleep(300 * time.Millisecond); quitUI() }()
 	})
 }

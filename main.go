@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -97,17 +98,51 @@ type App struct {
 var app *App
 var logFile *os.File
 var logMu sync.Mutex
+var logBytes int64
+
+// uiQuitRequested is set when something (the Quit button, install/uninstall)
+// deliberately ends the UI, so the restart watchdog does not bring it back.
+var uiQuitRequested atomic.Bool
+
+const maxLogBytes = 1 << 20
+
+// openLog rotates the log once it has grown past maxLogBytes and opens it for
+// appending. Caller holds logMu (or is starting up).
+func openLog(path string) {
+	if logFile != nil {
+		logFile.Close()
+		logFile = nil
+	}
+	if st, err := os.Stat(path); err == nil && st.Size() > maxLogBytes {
+		os.Rename(path, path+".old") // replaces the previous .old on Windows too
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	logFile = f
+	logBytes = 0
+	if st, err := f.Stat(); err == nil {
+		logBytes = st.Size()
+	}
+}
 
 func logf(format string, a ...any) {
 	logMu.Lock()
 	defer logMu.Unlock()
 	line := time.Now().Format("2006-01-02 15:04:05 ") + fmt.Sprintf(format, a...) + "\n"
 	if logFile != nil {
-		logFile.WriteString(line)
+		n, _ := logFile.WriteString(line)
+		logBytes += int64(n)
+		if logBytes > maxLogBytes && logPath != "" { // keep a long-running cabinet's log bounded
+			openLog(logPath)
+		}
 	} else {
 		os.Stderr.WriteString(line)
 	}
 }
+
+var logPath string
 
 func main() {
 	dev := flag.Bool("dev", false, "serve the UI on a fixed port without a window")
@@ -119,13 +154,14 @@ func main() {
 	if *dirFlag != "" {
 		dir = *dirFlag
 	}
-	os.MkdirAll(filepath.Join(dir, "data"), 0o755)
-	lp := filepath.Join(dir, "data", "arcade.log")
-	if st, err := os.Stat(lp); err == nil && st.Size() > 1<<20 {
-		os.Rename(lp, lp+".old")
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "cannot create the data folder in %s: %v\n", dir, err)
+		os.Exit(1)
 	}
-	logFile, _ = os.OpenFile(lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	logPath = filepath.Join(dir, "data", "arcade.log")
+	openLog(logPath)
 	logf("---- arcade %s starting in %s", version, dir)
+
 	logf("source manifest SHA-256: %s", buildSourceSHA)
 
 	app = &App{dir: dir, byID: map[string]*Game{}, subs: map[chan string]bool{}}
@@ -194,7 +230,18 @@ func main() {
 		fmt.Println(url)
 		select {}
 	}
-	runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
+	// Keep the cabinet usable if the UI window dies (browser crash, webview
+	// failure). A deliberate quit sets uiQuitRequested, so only real crashes
+	// restart, and only a couple of times.
+	const maxUIRestarts = 2
+	for attempt := 0; ; attempt++ {
+		runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
+		if uiQuitRequested.Load() || attempt >= maxUIRestarts {
+			break
+		}
+		logf("ui: window closed unexpectedly, restarting (%d of %d)", attempt+1, maxUIRestarts)
+		time.Sleep(time.Second)
+	}
 	if s := app.session(); s != nil && !s.pc { // an emulator is closed with Jollycade; a store game is left running
 		app.exitGame()
 	}
@@ -220,6 +267,12 @@ func (a *App) loadConfig() {
 	if b, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(b, &a.cfg); err != nil {
 			logf("config.json is invalid (%v), using defaults", err)
+			// Keep the unreadable file: it may hold the user's ROM roots and
+			// emulator paths, and saveConfig below would otherwise overwrite it.
+			bad := path + ".bad-" + time.Now().Format("20060102-150405")
+			if os.Rename(path, bad) == nil {
+				logf("the unreadable config was kept as %s", bad)
+			}
 		}
 	}
 	a.saveConfig() // also adds settings introduced by newer versions
@@ -289,8 +342,14 @@ func (a *App) setOpenborExe(exe string) {
 }
 
 func (a *App) loadState() {
-	if b, err := os.ReadFile(a.p("data", "state.json")); err == nil {
-		json.Unmarshal(b, &a.st)
+	p := a.p("data", "state.json")
+	if b, err := os.ReadFile(p); err == nil {
+		if err := json.Unmarshal(b, &a.st); err != nil {
+			logf("state.json is invalid (%v), starting with empty state", err)
+			if os.Rename(p, p+".bad-"+time.Now().Format("20060102-150405")) == nil {
+				logf("the unreadable state was kept for recovery")
+			}
+		}
 	}
 	if a.st.Fav == nil {
 		a.st.Fav = map[string]bool{}
@@ -300,12 +359,38 @@ func (a *App) loadState() {
 	}
 }
 
+// writeFileSync writes b to path atomically and flushes it to disk first. A
+// cabinet can lose power at any moment, and a half-written state.json loses
+// every favourite and play count.
+func writeFileSync(path string, b []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 // saveState writes the small user-state file atomically. Caller holds stMu.
 func (a *App) saveState() {
-	b, _ := json.Marshal(a.st)
-	tmp := a.p("data", "state.json.tmp")
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		os.Rename(tmp, a.p("data", "state.json"))
+	b, err := json.Marshal(a.st)
+	if err != nil {
+		logf("state: cannot encode: %v", err)
+		return
+	}
+	if err := writeFileSync(a.p("data", "state.json"), b, 0o644); err != nil {
+		logf("state: cannot save: %v", err)
 	}
 }
 
@@ -355,6 +440,9 @@ func (a *App) saveCache() {
 		return
 	}
 	err = gob.NewEncoder(f).Encode(&c)
+	if err == nil {
+		err = f.Sync() // the cache is rebuilt if lost, but not if half-written
+	}
 	f.Close()
 	if err == nil {
 		os.Rename(tmp, a.p("data", "library.gob"))
@@ -510,6 +598,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 	h("/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true})
+		uiQuitRequested.Store(true)
 		go func() { time.Sleep(150 * time.Millisecond); quitUI() }()
 	})
 }
