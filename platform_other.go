@@ -17,6 +17,9 @@ func focusProcess(pid int) bool                        { return false }
 func processHasWindow(pid int) bool                    { return false }
 func foregroundExe() string                            { return "" }
 func minimizeForeground()                              {}
+func setUITopmost(on bool)                             {}
+func takeFrontFrom()                                   {}
+func foregroundPID() int                               { return 0 }
 func fullscreenGame(pid int) bool                      { return false }
 func closeProcessWindow(pid int)                       {}
 func resumeProcess(pid int)                            {}

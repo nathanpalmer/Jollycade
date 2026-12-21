@@ -53,6 +53,8 @@ var (
 	pGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
 	pGetWindow                = user32.NewProc("GetWindow")
 	pSetFocus                 = user32.NewProc("SetFocus")
+	pAttachThreadInput        = user32.NewProc("AttachThreadInput")
+	pBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	pNtResumeProcess          = ntdll.NewProc("NtResumeProcess")
 	uiHWND                    uintptr
 	uiView                    webview2.WebView
@@ -213,6 +215,15 @@ func windowOfPID(pid int) uintptr {
 
 func processHasWindow(pid int) bool { return windowOfPID(pid) != 0 }
 
+// foregroundPID is the process owning the foreground window, or 0.
+func foregroundPID() int {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 {
+		return 0
+	}
+	return pidOfWindow(fg)
+}
+
 // foregroundExe is the lower-case file name of the program that owns the
 // foreground window, or "" when it cannot be told.
 func foregroundExe() string {
@@ -240,6 +251,44 @@ func minimizeForeground() {
 		return
 	}
 	pShowWindowAsync.Call(fg, 6) // SW_MINIMIZE
+}
+
+// setUITopmost keeps Jollycade's window above every ordinary window while the
+// pause menu is open, so a program that takes the foreground (Steam) cannot
+// cover the menu. It does not activate the window.
+func setUITopmost(on bool) {
+	if uiHWND == 0 {
+		return
+	}
+	after := ^uintptr(1) // HWND_NOTOPMOST (-2)
+	if on {
+		after = ^uintptr(0) // HWND_TOPMOST (-1)
+	}
+	pSetWindowPos.Call(uiHWND, after, 0, 0, 0, 0, 0x0001|0x0002|0x0010) // NOSIZE|NOMOVE|NOACTIVATE
+}
+
+// takeFrontFrom activates Jollycade's window when a non-game program (Steam)
+// holds the foreground and refuses to give it up, by briefly sharing that
+// program's input state. Never used against an emulator: a paused game's
+// thread must not be able to stall Jollycade.
+func takeFrontFrom() {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if uiHWND == 0 || fg == 0 || fg == uiHWND {
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	fgThread, _, _ := pGetWindowThreadProcessId.Call(fg, 0)
+	me := uintptr(windows.GetCurrentThreadId())
+	if fgThread == 0 || fgThread == me {
+		return
+	}
+	if r, _, _ := pAttachThreadInput.Call(me, fgThread, 1); r == 0 {
+		return
+	}
+	pBringWindowToTop.Call(uiHWND)
+	pSetForegroundWindow.Call(uiHWND)
+	pAttachThreadInput.Call(me, fgThread, 0)
 }
 
 func focusProcess(pid int) bool {

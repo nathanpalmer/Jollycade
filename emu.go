@@ -428,6 +428,23 @@ func (s *Session) info() map[string]any {
 
 func (s *Session) isMenuOpen() bool { s.menuMu.Lock(); defer s.menuMu.Unlock(); return s.menu }
 
+// ownsForeground reports whether the window in front belongs to the game itself.
+func (s *Session) ownsForeground() bool {
+	pid := foregroundPID()
+	if pid == 0 {
+		return false
+	}
+	if s.cmd != nil && s.cmd.Process != nil && s.cmd.Process.Pid == pid {
+		return true
+	}
+	for _, p := range s.livePIDs() {
+		if p == pid {
+			return true
+		}
+	}
+	return false
+}
+
 func ra(cmd string) {
 	c, err := net.Dial("udp", "127.0.0.1:55355")
 	if err != nil {
@@ -606,6 +623,7 @@ func (a *App) launch(id, mode string) error {
 			ev["failed"] = true
 			ev["log"] = tailFile(logPath, 600)
 		}
+		setUITopmost(false)
 		focusUI()
 		a.emit("session", ev)
 	}()
@@ -628,8 +646,12 @@ func (a *App) onPad(ev string) {
 	a.seMu.Lock()
 	s := a.sess
 	a.seMu.Unlock()
-	if strings.HasPrefix(ev, "nav:") { // stick and buttons drive Jollycade whenever its window is in front
-		if uiIsForeground() {
+	if strings.HasPrefix(ev, "nav:") {
+		// Stick and buttons drive Jollycade whenever its window is in front, and
+		// always while the pause menu is open: the menu is kept on top and the
+		// game is paused, so the controller belongs to the menu even if another
+		// program (Steam) holds the keyboard focus.
+		if uiIsForeground() || (s != nil && s.isMenuOpen()) {
 			a.emit("pad", map[string]any{"a": ev[4:]})
 		}
 		return
@@ -693,6 +715,9 @@ func (a *App) reclaimFromSteam(s *Session) {
 			}
 			minimizeForeground()
 			focusUI()
+			if !uiIsForeground() {
+				takeFrontFrom()
+			}
 		}
 		if took > 0 && a.steamHinted.CompareAndSwap(false, true) {
 			a.emit("sessionerror", map[string]string{"error": "Steam grabbed the Exit button. In Steam, open Settings > Controller and turn off \"Guide Button Focuses Steam\" to stop this."})
@@ -746,6 +771,7 @@ func (a *App) presentSessionMenu(s *Session) {
 	if s.sys.Emu == "retroarch" && s.cmd != nil && s.cmd.Process != nil {
 		minimizeProcessForMenu(s.cmd.Process.Pid)
 	}
+	setUITopmost(true)
 	focusUI()
 	go func() { // say in the log whether the menu really reached the front, and by whom it was blocked
 		for try := 0; try < 3; try++ {
@@ -753,8 +779,12 @@ func (a *App) presentSessionMenu(s *Session) {
 			if uiIsForeground() || !s.isMenuOpen() {
 				return
 			}
-			logf("menu: Jollycade is not in front (%q is); trying again", foregroundExe())
+			exe := foregroundExe()
+			logf("menu: Jollycade is not in front (%q is); trying again", exe)
 			focusUI()
+			if exe != "" && !uiIsForeground() && !s.ownsForeground() {
+				takeFrontFrom()
+			}
 		}
 	}()
 }
@@ -796,6 +826,7 @@ func (a *App) closeMenu(s *Session) error {
 	}
 	s.menu = false
 	s.menuMu.Unlock()
+	setUITopmost(false)
 	a.emit("menu", map[string]any{"open": false})
 	a.focusSessionGame(s)
 	return nil
