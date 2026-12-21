@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
 
+# The repository uses Git's SHA-256 object format. Without this, checkout's
+# `git init` creates a SHA-1 repository and fetching fails with
+# "mismatched algorithms: client sha1; server sha256".
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   linux:
     runs-on: ubuntu-latest
