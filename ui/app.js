@@ -1,7 +1,8 @@
+const MUTATIONS = new Set(['/api/marquee/select','/api/roms','/api/assign','/api/setupdone','/api/install','/api/uninstall','/api/fav','/api/pref','/api/launch','/api/session','/api/rescan','/api/update','/api/cores/install','/api/autostart','/api/quit','/api/log','/api/saverpick','/api/open','/api/reset','/api/power']);
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : '')).then(r => r.json());
+const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : ''), { method: MUTATIONS.has('/api/' + path) ? 'POST' : 'GET', headers: { 'X-Jollycade-Request': '1' }, credentials: 'same-origin', referrerPolicy: 'no-referrer' }).then(r => r.json());
 const nf = new Intl.NumberFormat();
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -530,11 +531,11 @@ async function runSetup() {
     await ask('Where Are Your Games?', 'Jollycade reads ROMs from one folder with a subfolder per system. Nothing in it is ever changed.', [['Choose Folder', 1]], { noBack: true });
     const p = await pickFolder(roots[0] || ''); if (p) { await api('roms', { set: p }); roots = [p]; toast('Scanning ' + p + '…'); }
   }
-  const emu = await ask('Download Emulators?', 'Gets current RetroArch, any missing cores, MAME and OpenBOR from their official sites. Your cabinet needs to be online.', [['Download Now', 1, 'a few hundred MB'], ['Later', 0, 'Settings > Update Emulators']], { noBack: true });
+  const emu = await ask('Emulators', 'Jollycade copies the emulators already installed by Polycade. Downloads require trusted checksums configured separately; you can use your existing emulators now.', [['Use Existing Emulators', 0], ['Download Verified Components', 1, 'requires trusted checksums']], { noBack: true });
   if (emu) api('update');
-  const art = await ask('Download Box Art?', 'For games that have no artwork next to them, fetch covers from the libretro thumbnail server as you browse.', [['Yes', 1], ['No', 0]], { noBack: true });
+  const art = await ask('Download Box Art?', 'Optional: requests share game titles with GitHub for libretro artwork, or Steam app IDs with the Steam image CDN. No account credentials are sent.', [['No', 0], ['Yes', 1]], { noBack: true });
   await api('pref', { art: art ? 1 : 0 });
-  const boot = await ask('Start Jollycade With Windows?', 'Jollycade opens at boot in place of Polycade. Settings can switch it back at any time.', [['Yes', 1], ['No', 0]], { noBack: true });
+  const boot = await ask('Start Jollycade With Windows?', 'Jollycade opens at boot alongside Polycade. Polycade startup is left unchanged. You can disable Jollycade startup in Settings.', [['No', 0], ['Yes', 1]], { noBack: true });
   if (boot) await api('autostart', { on: 1 });
   await api('setupdone');
   await ask('All Set', 'Stick to move, A to select, B to go back, Exit to pause a game. Settings shows what each system still needs.', [['Start Playing', 1]], { noBack: true });
@@ -549,7 +550,7 @@ async function assignFolders() {
   await api('assign', { path: folder, sys }); toast('Scanning ' + folder + '…');
 }
 async function uninstall() {
-  const yes = await ask('Uninstall Jollycade?', 'Removes the Start menu shortcut and the startup entry, and puts Polycade back at boot. Your games, saves and the Jollycade folder stay where they are.', [['Cancel', 0], ['Uninstall', 1]]);
+  const yes = await ask('Uninstall Jollycade?', 'Removes the Start menu shortcut and the startup entry, and leaves Polycade startup unchanged. Your games, saves and the Jollycade folder stay where they are.', [['Cancel', 0], ['Uninstall', 1]]);
   if (yes) { showPlaying('Uninstalling…', 'You can delete the Jollycade folder afterwards.'); api('uninstall'); }
 }
 
@@ -643,7 +644,7 @@ async function renderSection() {
     add('Scan for Games', nf.format(b.total) + ' files', async () => { await api('rescan'); toast('Scanning ' + b.romRoots.join(', ') + '…'); });
     if (h.unknownFolders.length) add('Assign Folders', h.unknownFolders.length + ' not recognised', assignFolders);
     add(S.allVersions ? 'Hide Duplicates' : 'Show All Versions', nf.format(b.unique) + ' unique games', async () => { S.allVersions = !S.allVersions; await api('pref', { allVersions: S.allVersions ? 1 : 0 }); again(); });
-    add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
+    add('Download Box Art (shares game titles)', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
     if (b.romRoots.length) add('Open ROM Folder', '', open('roms'));
     right.append(el('h2', '', 'How to Add Games'));
     note(right, `Drop the files into the matching system folder under ${b.romRoots.join(', ') || 'your ROM folder'}, then choose Scan for Games. A folder Jollycade does not recognise shows up under Assign Folders.`);
@@ -654,7 +655,7 @@ async function renderSection() {
 
   else if (id === 'emus') {
     const h = await api('health'); if (tok !== secTok) return; S.health = h;
-    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : 'RetroArch, cores, OpenBOR', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
+    add('Update Emulators', h.missingCores.length ? h.missingCores.length + ' cores missing' : 'Requires trusted hashes in config.json', async () => { await api('update'); toast('Downloading RetroArch, missing cores and OpenBOR…'); });
     btns = group('Reset');
     const kept = ' Nothing is deleted. The current files move to the backup folder.';
     add('Reset RetroArch', '', reset('retroarch', 'Reset RetroArch?', 'Puts RetroArch back to the settings Polycade shipped, including controller maps.' + kept));

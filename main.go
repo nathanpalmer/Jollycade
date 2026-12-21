@@ -28,17 +28,18 @@ var uiFS embed.FS
 const version = "1.6.0"
 
 type Config struct {
-	RomRoots     []string          `json:"romRoots"`
-	RetroArchDir string            `json:"retroarchDir"`
-	MameDir      string            `json:"mameDir"`
-	OpenBORExe   string            `json:"openborExe"`
-	ImportFrom   string            `json:"importEmulatorsFrom"`
-	PolycadeAPI  string            `json:"polycadeApi,omitempty"`
-	Fullscreen   bool              `json:"fullscreen"`
-	CoreURL      string            `json:"coreDownloadUrl"`
-	RetroArchURL string            `json:"retroarchDownloadUrl"`
-	FolderMap    map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
-	NoPC         bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
+	DownloadSHA256 map[string]string `json:"downloadSHA256,omitempty"`
+	RomRoots       []string          `json:"romRoots"`
+	RetroArchDir   string            `json:"retroarchDir"`
+	MameDir        string            `json:"mameDir"`
+	OpenBORExe     string            `json:"openborExe"`
+	ImportFrom     string            `json:"importEmulatorsFrom"`
+	PolycadeAPI    string            `json:"polycadeApi,omitempty"`
+	Fullscreen     bool              `json:"fullscreen"`
+	CoreURL        string            `json:"coreDownloadUrl"`
+	RetroArchURL   string            `json:"retroarchDownloadUrl"`
+	FolderMap      map[string]string `json:"folderSystems"` // full folder path (lower case) -> system id
+	NoPC           bool              `json:"skipPcStores"`  // true: do not list Steam, Xbox and GOG games
 }
 
 type PlayStat struct {
@@ -132,16 +133,25 @@ func main() {
 	addr := "127.0.0.1:8777"
 	if !*dev {
 		b := make([]byte, 12)
-		rand.Read(b)
+		if _, err := rand.Read(b); err != nil {
+			logf("cannot generate local API token: %v", err)
+			os.Exit(1)
+		}
 		token = hex.EncodeToString(b)
 		addr = "127.0.0.1:0"
 	}
 	inst := filepath.Join(dir, "data", "instance.txt")
 	if old, err := os.ReadFile(inst); err == nil && !*dev { // ask an already-running copy to step aside
 		cl := http.Client{Timeout: 2 * time.Second}
-		if resp, err := cl.Get(strings.TrimSpace(string(old)) + "api/quit"); err == nil {
-			resp.Body.Close()
-			time.Sleep(1500 * time.Millisecond)
+		req, _ := http.NewRequest("POST", strings.TrimSpace(string(old))+"api/quit", nil)
+		if req != nil {
+			req.Header.Set("X-Jollycade-Request", "1")
+		}
+		if req != nil {
+			if resp, err := cl.Do(req); err == nil {
+				resp.Body.Close()
+				time.Sleep(1500 * time.Millisecond)
+			}
 		}
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -341,7 +351,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (a *App) routes(mux *http.ServeMux, pre string) {
 	sub, _ := fs.Sub(uiFS, "ui")
 	mux.Handle(pre+"/", http.StripPrefix(pre+"/", http.FileServer(http.FS(sub))))
-	h := func(path string, f http.HandlerFunc) { mux.HandleFunc(pre+path, f) }
+	h := func(path string, f http.HandlerFunc) { mux.HandleFunc(pre+path, protectAPI(path, f)) }
 
 	a.setupRoutes(h)
 	a.extraRoutes(h)

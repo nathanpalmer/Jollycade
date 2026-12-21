@@ -32,7 +32,7 @@ func startDetached(exe string) {
 }
 
 func removeShortcut() {
-	os.Remove(filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`, "Jollycade.lnk"))
+	os.Remove(filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`, "Jollycade Local Trial.lnk"))
 }
 
 var (
@@ -383,6 +383,7 @@ var padCount int32
 func padsConnected() int { return int(atomic.LoadInt32(&padCount)) }
 
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+const startupValueName = "JollycadeLocalTrial"
 
 func autostartOn() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
@@ -390,36 +391,34 @@ func autostartOn() bool {
 		return false
 	}
 	defer k.Close()
-	_, _, err = k.GetStringValue("Jollycade")
+	_, _, err = k.GetStringValue(startupValueName)
 	return err == nil
 }
 
 func setAutostart(on bool) error {
-	if on {
-		parkPolycadeStartup()
-	} else {
-		restorePolycadeStartup()
-	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer k.Close()
 	if !on {
-		return k.DeleteValue("Jollycade")
+		err := k.DeleteValue(startupValueName)
+		if err == registry.ErrNotExist {
+			return nil
+		}
+		return err
 	}
 	exe, _ := os.Executable()
-	return k.SetStringValue("Jollycade", `"`+exe+`"`)
+	return k.SetStringValue(startupValueName, `"`+exe+`"`)
 }
 
 // ensureShortcut puts an "Jollycade" entry in the user's Start menu so the app can be found and pinned.
 func ensureShortcut() {
-	repairParkedRunEntries()
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
-	lnk := filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`, "Jollycade.lnk")
+	lnk := filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`, "Jollycade Local Trial.lnk")
 	if exists(lnk) {
 		return
 	}
@@ -460,132 +459,6 @@ func ensureShortcut() {
 		}
 	}()
 	<-done
-}
-
-// withShell runs f with a WScript.Shell COM object on a dedicated thread.
-func withShell(f func(sh *ole.IDispatch)) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		if err := ole.CoInitialize(0); err != nil {
-			return
-		}
-		defer ole.CoUninitialize()
-		obj, err := oleutil.CreateObject("WScript.Shell")
-		if err != nil {
-			return
-		}
-		defer obj.Release()
-		sh, err := obj.QueryInterface(ole.IID_IDispatch)
-		if err != nil {
-			return
-		}
-		defer sh.Release()
-		f(sh)
-	}()
-	<-done
-}
-
-func startupDir() string {
-	return filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs\Startup`)
-}
-func parkDir() string {
-	exe, _ := os.Executable()
-	return filepath.Join(filepath.Dir(exe), "backup", "polycade-startup")
-}
-
-// isPolycade matches the Polycade app itself. The Windows user is also named "Polycade", so a bare
-// "polycade" would match every path under the user profile.
-func isPolycade(s string) bool {
-	s = strings.ToLower(s)
-	return strings.Contains(s, "polyface") || strings.Contains(s, "polycade ags")
-}
-
-// repairParkedRunEntries puts back Run entries that version 1.1.0 parked by mistake (anything
-// that is not Polycade's own launcher).
-func repairParkedRunEntries() {
-	ents, _ := os.ReadDir(parkDir())
-	for _, e := range ents {
-		if !strings.HasPrefix(e.Name(), "run-") || !strings.HasSuffix(e.Name(), ".txt") {
-			continue
-		}
-		p := filepath.Join(parkDir(), e.Name())
-		b, err := os.ReadFile(p)
-		if err != nil || isPolycade(string(b)) {
-			continue
-		}
-		name := strings.TrimSuffix(strings.TrimPrefix(e.Name(), "run-"), ".txt")
-		if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
-			if k.SetStringValue(name, string(b)) == nil {
-				os.Rename(p, p+".restored")
-				logf("autostart: restored Run entry %q that was parked by mistake", name)
-			}
-			k.Close()
-		}
-	}
-}
-
-// parkPolycadeStartup moves Polycade's boot entries into C:\Jollycade\backup so they can be put back.
-func parkPolycadeStartup() {
-	os.MkdirAll(parkDir(), 0o755)
-	ents, _ := os.ReadDir(startupDir())
-	withShell(func(sh *ole.IDispatch) {
-		for _, e := range ents {
-			if !strings.EqualFold(filepath.Ext(e.Name()), ".lnk") {
-				continue
-			}
-			p := filepath.Join(startupDir(), e.Name())
-			target := ""
-			if v, err := oleutil.CallMethod(sh, "CreateShortcut", p); err == nil {
-				sc := v.ToIDispatch()
-				if t, err := oleutil.GetProperty(sc, "TargetPath"); err == nil {
-					target = t.ToString()
-				}
-				sc.Release()
-			}
-			if isPolycade(target) || isPolycade(e.Name()) {
-				if err := os.Rename(p, filepath.Join(parkDir(), e.Name())); err == nil {
-					logf("autostart: moved Polycade startup shortcut %s (target %s) to %s", e.Name(), target, parkDir())
-				} else {
-					logf("autostart: could not move %s: %v", p, err)
-				}
-			}
-		}
-	})
-	if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
-		defer k.Close()
-		names, _ := k.ReadValueNames(-1)
-		for _, n := range names {
-			v, _, err := k.GetStringValue(n)
-			if err == nil && n != "Jollycade" && (isPolycade(v) || isPolycade(n)) {
-				os.WriteFile(filepath.Join(parkDir(), "run-"+n+".txt"), []byte(v), 0o644)
-				k.DeleteValue(n)
-				logf("autostart: removed Polycade Run entry %q (saved in %s)", n, parkDir())
-			}
-		}
-	}
-}
-
-func restorePolycadeStartup() {
-	ents, _ := os.ReadDir(parkDir())
-	for _, e := range ents {
-		p := filepath.Join(parkDir(), e.Name())
-		if strings.EqualFold(filepath.Ext(e.Name()), ".lnk") {
-			if os.Rename(p, filepath.Join(startupDir(), e.Name())) == nil {
-				logf("autostart: restored Polycade startup shortcut %s", e.Name())
-			}
-		} else if strings.HasPrefix(e.Name(), "run-") {
-			if b, err := os.ReadFile(p); err == nil {
-				if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
-					k.SetStringValue(strings.TrimSuffix(strings.TrimPrefix(e.Name(), "run-"), ".txt"), string(b))
-					k.Close()
-					os.Rename(p, p+".restored")
-				}
-			}
-		}
-	}
 }
 
 // ---------- game stores ----------

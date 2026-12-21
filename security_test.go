@@ -1,0 +1,66 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestMutationProtection(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, header, origin string
+		want                         int
+	}{
+		{"get", "GET", "", "", 405}, {"form", "POST", "", "", 403},
+		{"foreign", "POST", "1", "https://evil.example", 403}, {"local", "POST", "1", "http://127.0.0.1:1234", 204},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "http://127.0.0.1:1234/api/power", nil)
+			req.Header.Set("X-Jollycade-Request", tc.header)
+			req.Header.Set("Origin", tc.origin)
+			rr := httptest.NewRecorder()
+			protectAPI("/api/power", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })(rr, req)
+			if rr.Code != tc.want {
+				t.Fatalf("got %d, want %d", rr.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestVerifiedDownload(t *testing.T) {
+	payload := []byte("trusted emulator archive test payload")
+	hash := sha256.Sum256(payload)
+	expected := hex.EncodeToString(hash[:])
+	hits := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write(payload) }))
+	defer srv.Close()
+	dst := filepath.Join(t.TempDir(), "emulator.zip")
+	os.WriteFile(dst, []byte("previous good file"), 0600)
+	if err := downloadVerified(srv.Client(), srv.URL, dst, "", nil); err == nil {
+		t.Fatal("missing hash accepted")
+	}
+	if hits != 0 {
+		t.Fatal("untrusted download contacted server")
+	}
+	if err := downloadVerified(srv.Client(), srv.URL, dst, hex.EncodeToString(make([]byte, 32)), nil); err == nil {
+		t.Fatal("wrong hash accepted")
+	}
+	b, _ := os.ReadFile(dst)
+	if string(b) != "previous good file" {
+		t.Fatal("bad download overwrote existing file")
+	}
+	if err := downloadVerified(srv.Client(), srv.URL, dst, expected, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(dst)
+	if string(b) != string(payload) {
+		t.Fatal("verified payload missing")
+	}
+	if err := downloadVerified(srv.Client(), "http://example.com/file", dst, expected, nil); err == nil {
+		t.Fatal("HTTP accepted")
+	}
+}

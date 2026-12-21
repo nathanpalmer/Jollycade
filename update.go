@@ -4,14 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 )
 
 func (a *App) saveConfig() {
@@ -22,55 +19,6 @@ func (a *App) saveConfig() {
 func (a *App) status(msg string) {
 	logf("update: %s", msg)
 	a.emit("cores", map[string]any{"msg": msg})
-}
-
-func downloadFile(url, dst string, progress func(done, total int64)) error {
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "Jollycade/"+version)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
-	}
-	os.MkdirAll(filepath.Dir(dst), 0o755)
-	out, err := os.Create(dst + ".part")
-	if err != nil {
-		return err
-	}
-	buf := make([]byte, 1<<20)
-	var done int64
-	last := time.Now()
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := out.Write(buf[:n]); werr != nil {
-				out.Close()
-				return werr
-			}
-			done += int64(n)
-			if progress != nil && time.Since(last) > time.Second {
-				last = time.Now()
-				progress(done, resp.ContentLength)
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			out.Close()
-			return rerr
-		}
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	if done < 100000 {
-		return fmt.Errorf("%s: download too small (%d bytes)", url, done)
-	}
-	return os.Rename(dst+".part", dst)
 }
 
 func (a *App) extract(archive, dir string) error {
@@ -145,8 +93,8 @@ func (a *App) updateRetroArch() error {
 		return nil
 	}
 	arc := a.p("data", "dl", "RetroArch-"+ver+".7z")
-	if !exists(arc) {
-		err := downloadFile(url, arc, func(d, t int64) {
+	if true {
+		err := a.downloadFile(url, arc, func(d, t int64) {
 			a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading RetroArch %s (%d of %d MB)", ver, d>>20, t>>20)})
 		})
 		if err != nil {
@@ -198,7 +146,7 @@ func (a *App) installOpenBOR() error {
 			}
 			a.status("Downloading OpenBOR " + r.Tag + "…")
 			arc := a.p("data", "dl", as.Name)
-			if err := downloadFile(as.URL, arc, nil); err != nil {
+			if err := a.downloadFile(as.URL, arc, nil); err != nil {
 				return err
 			}
 			dir := a.p("emulators", "openbor")

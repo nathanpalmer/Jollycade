@@ -151,7 +151,7 @@ func (a *App) setupRoutes(h func(string, http.HandlerFunc)) {
 	})
 }
 
-const installDir = `C:\Jollycade`
+const installDir = `C:\Jollycade-Local-Trial`
 
 // canInstall: offered on first run when the exe was started from somewhere else (Downloads, a USB stick).
 func (a *App) canInstall() bool {
@@ -279,13 +279,13 @@ func unzip(archive, dir string) error {
 
 // sevenZip finds 7-Zip, or fetches the small official standalone extractor when it is not installed.
 func (a *App) sevenZip() (string, error) {
-	for _, p := range []string{`C:\Program Files\7-Zip\7z.exe`, `C:\Program Files (x86)\7-Zip\7z.exe`, a.p("data", "tools", "7zr.exe")} {
+	for _, p := range []string{`C:\Program Files\7-Zip\7z.exe`, `C:\Program Files (x86)\7-Zip\7z.exe`} {
 		if exists(p) {
 			return p, nil
 		}
 	}
 	p := a.p("data", "tools", "7zr.exe")
-	if err := downloadFile("https://www.7-zip.org/a/7zr.exe", p, nil); err != nil {
+	if err := a.downloadFile("https://www.7-zip.org/a/7zr.exe", p, nil); err != nil {
 		return "", fmt.Errorf("no 7-Zip available: %v", err)
 	}
 	return p, nil
@@ -332,7 +332,7 @@ func (a *App) installMAME() error {
 			}
 			a.status("Downloading MAME " + r.Tag + "…")
 			arc := a.p("data", "dl", as.Name)
-			if err := downloadFile(as.URL, arc, func(d, t int64) {
+			if err := a.downloadFile(as.URL, arc, func(d, t int64) {
 				a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading MAME (%d of %d MB)", d>>20, t>>20)})
 			}); err != nil {
 				return err

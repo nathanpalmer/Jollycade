@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -698,23 +697,15 @@ func (a *App) installCores() (int, int) {
 
 func (a *App) installCore(core string) error {
 	url := a.cfg.CoreURL + core + "_libretro.dll.zip"
-	cl := &http.Client{Timeout: 120 * time.Second}
-	resp, err := cl.Get(url)
+	arc := a.p("data", "dl", core+"_libretro.dll.zip")
+	if err := a.downloadFile(url, arc, nil); err != nil {
+		return err
+	}
+	zr, err := zip.OpenReader(arc)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 200<<20))
-	if err != nil {
-		return err
-	}
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return err
-	}
+	defer zr.Close()
 	for _, f := range zr.File {
 		if strings.EqualFold(filepath.Base(f.Name), core+"_libretro.dll") {
 			rc, err := f.Open()

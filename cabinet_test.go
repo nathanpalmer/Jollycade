@@ -31,6 +31,7 @@ func fakePolycade(t *testing.T) *httptest.Server {
 }
 
 func TestScreensaverGallery(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir()) // Do not read the real cabinet's existing screensaver files.
 	srv := fakePolycade(t)
 	defer srv.Close()
 	catList = nil
