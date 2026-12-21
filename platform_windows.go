@@ -424,6 +424,26 @@ func autostartOn() bool {
 	return err == nil
 }
 
+// fixedDrives lists the roots (C:\) of local hard disks, in drive-letter order.
+func fixedDrives() []string {
+	var out []string
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return nil
+	}
+	for i := 0; i < 26; i++ {
+		if mask&(1<<uint(i)) == 0 {
+			continue
+		}
+		root := string(rune('A'+i)) + `:\`
+		p, err := windows.UTF16PtrFromString(root)
+		if err == nil && windows.GetDriveType(p) == windows.DRIVE_FIXED {
+			out = append(out, root)
+		}
+	}
+	return out
+}
+
 func setAutostart(on bool) error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
 	if err != nil {
