@@ -13,7 +13,6 @@ import (
 	"image/color"
 	_ "image/gif"
 	"image/jpeg"
-	_ "image/jpeg"
 	_ "image/png"
 	"os"
 	"path/filepath"

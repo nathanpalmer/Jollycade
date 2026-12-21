@@ -93,6 +93,8 @@ type App struct {
 	cfgMu     sync.Mutex
 	setupMu   sync.Mutex
 	setupMsg  string
+	jobsMu    sync.Mutex
+	jobs      map[string]bool
 
 	// Scan cache, for folders whose contents did not change since the last
 	// scan. Only touched by one scan at a time (see scanning).
@@ -602,11 +604,17 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 	h("/api/rescan", func(w http.ResponseWriter, r *http.Request) { go a.rescan(); writeJSON(w, map[string]any{"ok": true}) })
 	h("/api/update", func(w http.ResponseWriter, r *http.Request) {
-		go a.updateEverything()
+		if !a.startExclusive("update", a.updateEverything) {
+			writeJSON(w, map[string]any{"ok": false, "error": "an update is already running"})
+			return
+		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/cores/install", func(w http.ResponseWriter, r *http.Request) {
-		go a.installMissingCores()
+		if !a.startExclusive("cores", a.installMissingCores) {
+			writeJSON(w, map[string]any{"ok": false, "error": "a core install is already running"})
+			return
+		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
 	h("/api/autostart", func(w http.ResponseWriter, r *http.Request) {
@@ -622,6 +630,30 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 
 func (a *App) setSetupMsg(m string) { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
 func (a *App) getSetupMsg() string  { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
+
+// startExclusive runs fn in the background unless a job with the same name is
+// already running. Two updates at once would download into the same files and
+// save config.json from two goroutines.
+func (a *App) startExclusive(name string, fn func()) bool {
+	a.jobsMu.Lock()
+	defer a.jobsMu.Unlock()
+	if a.jobs == nil {
+		a.jobs = map[string]bool{}
+	}
+	if a.jobs[name] {
+		return false
+	}
+	a.jobs[name] = true
+	go func() {
+		defer func() {
+			a.jobsMu.Lock()
+			delete(a.jobs, name)
+			a.jobsMu.Unlock()
+		}()
+		fn()
+	}()
+	return true
+}
 
 func (a *App) boot() map[string]any {
 	a.mu.RLock()
@@ -770,10 +802,14 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	s := systemByID[g.Sys]
 	a.stMu.Lock()
 	fav := a.st.Fav[id]
-	ps := a.st.Plays[id]
+	var plays *PlayStat
+	if p := a.st.Plays[id]; p != nil {
+		copied := *p // do not hand the live pointer to the JSON encoder
+		plays = &copied
+	}
 	a.stMu.Unlock()
 	core, emuErr := a.emuFor(s)
-	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": ps, "versions": vers,
+	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": plays, "versions": vers,
 		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "", "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch"}
 	if emuErr != nil {
 		res["problem"] = emuErr.Error()
