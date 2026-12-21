@@ -13,6 +13,7 @@ func runUI(url, dataPath string, fullscreen bool) {}
 func quitUI()                                     {}
 func focusUI()                                    {}
 func focusProcess(pid int) bool                   { return false }
+func fullscreenGame(pid int) bool                 { return false }
 func closeProcessWindow(pid int)                  {}
 func suspendProcess(pid int)                      {}
 func resumeProcess(pid int)                       {}

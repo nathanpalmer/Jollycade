@@ -38,6 +38,7 @@ async function loadBoot() {
 }
 const viewKey = () => S.view + '|' + S.sys + '|' + S.q;
 async function loadView(keepSel) {
+  if (!S.session && !S.stack.some(o => o.name === 'detail')) queueMarquee('');
   S.selMemo[S.lastKey] = S.sel;
   const key = viewKey(); S.lastKey = key;
   $('#settings').hidden = true; scroller.hidden = false; bar.hidden = false;
@@ -163,6 +164,7 @@ function makeTile(i) {
   b.style.cssText = `left:${col * (S.tileW + S.gap)}px;top:${row * S.rowH}px;width:${S.tileW}px;height:${S.tileH}px;transform-origin:${col === 0 ? '15%' : col === S.cols - 1 ? '85%' : '50%'} 50%`;
   return b;
 }
+function queueMarquee(id) { api('marquee/select', { id: id || '' }).catch(() => {}); }
 function renderTiles() {
   if (!S.rows.length) return;
   const top = scroller.scrollTop, h = scroller.clientHeight;
@@ -314,7 +316,8 @@ function pushOverlay(node, opts = {}) {
 }
 function popOverlay(o) {
   const i = o ? S.stack.indexOf(o) : S.stack.length - 1; if (i < 0) return;
-  S.stack.splice(i, 1)[0].node.remove();
+  const removed = S.stack.splice(i, 1)[0]; removed.node.remove();
+  if (removed.name === 'detail' && !S.session) queueMarquee('');
   if (S.stack.length) { const t = S.stack[S.stack.length - 1]; select(t, t.cur && t.cur.isConnected ? t.cur : ovItems(t)[0]); }
   else { document.querySelector('main').inert = false; side.inert = false; applyFocus(); }
   hints();
@@ -357,6 +360,7 @@ function ovMove(o, dx, dy) {
 const playersText = p => p ? (p === '1' ? '1 player' : p + ' players') : '';
 async function openDetail(id) {
   const d = await api('game', { id }); const g = d.game;
+  queueMarquee(id);
   const node = el('div', 'ov detail'); node.setAttribute('role', 'dialog'); node.setAttribute('aria-label', g.title);
   if (d.hasImage) { const bg = el('div', 'bgimg'); bg.style.backgroundImage = `url("img?id=${id}")`; node.append(bg); }
   const left = el('div', 'd-left'), right = el('div', 'd-right');
@@ -870,9 +874,10 @@ function listen() {
     else if (type === 'library') { await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true); }
     else if (type === 'cores') { S.coreMsg = data.msg; setStatus(); if (data.done) { const pr = data.problems || []; toast(pr.length ? 'Finished with problems:\n' + pr.join('\n') : `Emulators are up to date (${data.installed} of ${data.wanted} cores installed)`, pr.length > 0 || data.installed < data.wanted); if (S.view === 'settings') showSettings(true); } }
     else if (type === 'session') {
-      if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); setTimeout(() => { if (S.session && !menuOv) showPlaying(data.session.title, 'Now playing. Press Exit for the pause menu.', true); }, 2500); }
-      else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } }
+      if (data.state === 'running') { S.session = data.session; stopSaver(); clearTimeout(idleT); if (!menuOv) showPlaying(data.session.title, 'Now playing. Press Exit for the pause menu.', true); }
+      else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } else queueMarquee(''); }
     }
+    else if (type === 'sessionerror') toast(data.error, true);
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }

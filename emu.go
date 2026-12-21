@@ -459,6 +459,7 @@ func (a *App) launch(id, mode string) error {
 	}
 	s := &Session{g: g, sys: sys, cmd: cmd, started: time.Now(), done: make(chan struct{}), logPath: logPath}
 	a.sess = s
+	a.setMarquee(g.ID)
 	a.countPlay(id)
 	a.emit("session", map[string]any{"state": "running", "session": s.info()})
 	go func() {

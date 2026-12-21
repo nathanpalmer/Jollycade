@@ -81,10 +81,12 @@ type App struct {
 	subsMu sync.Mutex
 	subs   map[chan string]bool
 
-	sess *Session
-	tool *exec.Cmd // RetroArch opened on its own menu from Settings
-	seMu sync.Mutex
-	pcMu sync.Mutex
+	sess      *Session
+	tool      *exec.Cmd // RetroArch opened on its own menu from Settings
+	seMu      sync.Mutex
+	pcMu      sync.Mutex
+	marqueeMu sync.RWMutex
+	marqueeID string
 }
 
 var app *App
@@ -356,6 +358,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	a.setupRoutes(h)
 	a.extraRoutes(h)
 	a.cabinetRoutes(h)
+	a.marqueeRoutes(h)
 	h("/sysimg", a.hSysImg)
 	h("/api/boot", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.boot()) })
 	h("/api/games", a.hGames)

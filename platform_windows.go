@@ -42,6 +42,7 @@ var (
 	pGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
 	pBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	pShowWindow               = user32.NewProc("ShowWindow")
+	pShowWindowAsync          = user32.NewProc("ShowWindowAsync")
 	pIsIconic                 = user32.NewProc("IsIconic")
 	pIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	pEnumWindows              = user32.NewProc("EnumWindows")
@@ -90,6 +91,9 @@ func procAttr(cmd *exec.Cmd) {
 }
 
 func runUI(url, dataPath string, fullscreen bool) {
+	if runBrowserUI(url, dataPath, fullscreen) {
+		return
+	}
 	os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required") // lets the menu tones play when only the control panel is used
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:         false,
@@ -118,6 +122,9 @@ func runUI(url, dataPath string, fullscreen bool) {
 }
 
 func quitUI() {
+	if quitBrowserUI() {
+		return
+	}
 	if uiView != nil {
 		uiView.Dispatch(func() { uiView.Terminate() }) // PostQuitMessage must run on the UI thread
 	}
@@ -128,32 +135,23 @@ func forceForeground(h uintptr) {
 		return
 	}
 	if r, _, _ := pIsIconic.Call(h); r != 0 {
-		pShowWindow.Call(h, swRestore)
+		pShowWindowAsync.Call(h, swRestore)
 	}
 	fg, _, _ := pGetForegroundWindow.Call()
 	if fg == h {
 		return
 	}
-	// Windows only lets the foreground thread hand focus away: attach to it, and tap ALT to unlock.
-	fgThread, _, _ := pGetWindowThreadProcessId.Call(fg, 0)
-	me := uintptr(windows.GetCurrentThreadId())
-	attached := false
-	if fgThread != 0 && fgThread != me {
-		r, _, _ := pAttachThreadInput.Call(me, fgThread, 1)
-		attached = r != 0
-	}
+	// Never attach input queues to an emulator: a paused or unresponsive game
+	// must not block the launcher. Request activation without synchronous ShowWindow.
 	pKeybdEvent.Call(0x12, 0, 0, 0)
 	pKeybdEvent.Call(0x12, 0, 2, 0)
-	pShowWindow.Call(h, swShow)
-	pBringWindowToTop.Call(h)
+	pShowWindowAsync.Call(h, swShow)
 	pSetForegroundWindow.Call(h)
-	if attached {
-		pAttachThreadInput.Call(me, fgThread, 0)
-	}
 }
 
 func focusUI() {
 	forceForeground(uiHWND)
+	restoreBrowserFullscreen()
 	if uiView != nil {
 		uiView.Dispatch(func() {
 			// hand keyboard focus to the browser child so the gamepad/keys reach the page
