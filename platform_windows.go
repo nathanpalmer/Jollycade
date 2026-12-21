@@ -136,6 +136,15 @@ func forceForeground(h uintptr) {
 	}
 	if r, _, _ := pIsIconic.Call(h); r != 0 {
 		pShowWindowAsync.Call(h, swRestore)
+		// Restoration is asynchronous. Do not try to activate a still-minimized
+		// emulator and then leave it behind the launcher.
+		until := time.Now().Add(250 * time.Millisecond)
+		for time.Now().Before(until) {
+			if r, _, _ := pIsIconic.Call(h); r == 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 	fg, _, _ := pGetForegroundWindow.Call()
 	if fg == h {
@@ -209,6 +218,27 @@ func focusProcess(pid int) bool {
 	}
 	forceForeground(h)
 	return true
+}
+
+// Relinquish RetroArch's fullscreen window while its content is paused. Merely
+// asking Windows to activate the browser can leave the game covering the menu.
+// This is asynchronous and never attaches input queues or suspends the process.
+func minimizeProcessForMenu(pid int) {
+	if uiHWND == 0 {
+		return
+	}
+	h := windowOfPID(pid)
+	if h == 0 {
+		return
+	}
+	pShowWindowAsync.Call(h, 6) // SW_MINIMIZE
+	until := time.Now().Add(250 * time.Millisecond)
+	for time.Now().Before(until) {
+		if r, _, _ := pIsIconic.Call(h); r != 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func closeProcessWindow(pid int) {

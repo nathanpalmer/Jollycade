@@ -429,9 +429,11 @@ func (a *App) launch(id, mode string) error {
 		kv("state_slot", "0")
 		kv("notification_show_save_state", "false")
 		kv("quit_press_twice", "false")
-		kv("pause_nonactive", "true")
+		// Pause explicitly through RetroArch, independently of browser focus.
+		kv("pause_nonactive", "false")
 		kv("config_save_on_exit", "false")
 		kv("video_fullscreen", "true")
+		kv("video_windowed_fullscreen", "true")
 		if err := os.WriteFile(ov, b.Bytes(), 0o644); err != nil {
 			return err
 		}
@@ -572,6 +574,12 @@ func (a *App) openMenu(s *Session) error {
 		a.presentSessionMenu(s)
 		return nil
 	}
+	if s.sys.Emu == "retroarch" {
+		if err := raSetPaused(true); err != nil {
+			s.menuMu.Unlock()
+			return err
+		}
+	}
 	if s.sys.Emu == "mame" {
 		if err := s.mameCommand("emu.pause()"); err != nil {
 			s.menuMu.Unlock()
@@ -592,11 +600,20 @@ func (a *App) presentSessionMenu(s *Session) {
 	if !s.menu {
 		return
 	}
+	if s.sys.Emu == "retroarch" && s.cmd != nil && s.cmd.Process != nil {
+		minimizeProcessForMenu(s.cmd.Process.Pid)
+	}
 	focusUI()
 }
 
 func (a *App) closeMenu(s *Session) error {
 	s.menuMu.Lock()
+	if s.sys.Emu == "retroarch" {
+		if err := raSetPaused(false); err != nil {
+			s.menuMu.Unlock()
+			return err
+		}
+	}
 	if !s.menu {
 		s.menuMu.Unlock()
 		a.focusSessionGame(s)

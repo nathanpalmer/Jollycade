@@ -12,6 +12,7 @@ func procAttr(cmd *exec.Cmd)                      {}
 func runUI(url, dataPath string, fullscreen bool) {}
 func quitUI()                                     {}
 func focusUI()                                    {}
+func minimizeProcessForMenu(pid int)              {}
 func focusProcess(pid int) bool                   { return false }
 func fullscreenGame(pid int) bool                 { return false }
 func closeProcessWindow(pid int)                  {}
