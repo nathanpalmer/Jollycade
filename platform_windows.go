@@ -40,14 +40,11 @@ var (
 	ntdll                     = windows.NewLazySystemDLL("ntdll.dll")
 	pSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
 	pGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	pBringWindowToTop         = user32.NewProc("BringWindowToTop")
-	pShowWindow               = user32.NewProc("ShowWindow")
 	pShowWindowAsync          = user32.NewProc("ShowWindowAsync")
 	pIsIconic                 = user32.NewProc("IsIconic")
 	pIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	pEnumWindows              = user32.NewProc("EnumWindows")
 	pGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
-	pAttachThreadInput        = user32.NewProc("AttachThreadInput")
 	pKeybdEvent               = user32.NewProc("keybd_event")
 	pPostMessage              = user32.NewProc("PostMessageW")
 	pSetWindowLongPtr         = user32.NewProc("SetWindowLongPtrW")
@@ -56,7 +53,6 @@ var (
 	pGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
 	pGetWindow                = user32.NewProc("GetWindow")
 	pSetFocus                 = user32.NewProc("SetFocus")
-	pNtSuspendProcess         = ntdll.NewProc("NtSuspendProcess")
 	pNtResumeProcess          = ntdll.NewProc("NtResumeProcess")
 	uiHWND                    uintptr
 	uiView                    webview2.WebView
@@ -258,8 +254,7 @@ func ntProc(pid int, p *windows.LazyProc) {
 	p.Call(uintptr(h))
 	windows.CloseHandle(h)
 }
-func suspendProcess(pid int) { ntProc(pid, pNtSuspendProcess) }
-func resumeProcess(pid int)  { ntProc(pid, pNtResumeProcess) }
+func resumeProcess(pid int) { ntProc(pid, pNtResumeProcess) }
 
 // padWatcher reports "menu" when the guide button is pressed, or Back+Start are held together.
 func padWatcher(cb func(string)) {

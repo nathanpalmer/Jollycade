@@ -16,7 +16,6 @@ func minimizeProcessForMenu(pid int)              {}
 func focusProcess(pid int) bool                   { return false }
 func fullscreenGame(pid int) bool                 { return false }
 func closeProcessWindow(pid int)                  {}
-func suspendProcess(pid int)                      {}
 func resumeProcess(pid int)                       {}
 func padWatcher(cb func(string)) {
 	if os.Getenv("JOLLYCADE_FAKE_PAD") != "" { // tests: one pad with A and Right held, left trigger half down

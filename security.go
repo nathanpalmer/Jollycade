@@ -49,19 +49,19 @@ func protectAPI(path string, next http.HandlerFunc) http.HandlerFunc {
 		if mutationPaths[path] {
 			if r.Method != http.MethodPost {
 				w.Header().Set("Allow", "POST")
-				http.Error(w, "POST required", 405)
+				http.Error(w, "POST required", http.StatusMethodNotAllowed)
 				return
 			}
 			if r.Header.Get("X-Jollycade-Request") != "1" {
-				http.Error(w, "application request required", 403)
+				http.Error(w, "application request required", http.StatusForbidden)
 				return
 			}
 			if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
-				http.Error(w, "foreign origin rejected", 403)
+				http.Error(w, "foreign origin rejected", http.StatusForbidden)
 				return
 			}
 			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" {
-				http.Error(w, "foreign site rejected", 403)
+				http.Error(w, "foreign site rejected", http.StatusForbidden)
 				return
 			}
 		}
