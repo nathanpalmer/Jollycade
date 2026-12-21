@@ -12,6 +12,11 @@ import (
 //
 // Use this for any path that comes from data outside the program: gamelist.xml
 // entries, Polycade's metadata, store manifests and so on.
+//
+// The returned path is the caller's path, not EvalSymlinks' result: on Windows
+// EvalSymlinks returns a case-normalised long path (RUNNER~1 becomes
+// runneradmin), which would make served paths differ from the ones the caller
+// built. Containment is checked on the resolved paths.
 func containedPath(root, p string) string {
 	if root == "" || p == "" {
 		return ""
@@ -32,5 +37,5 @@ func containedPath(root, p string) string {
 	if err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	return realPath
+	return filepath.Clean(p)
 }
