@@ -235,7 +235,17 @@ func describeWindow(h uintptr) string {
 
 // describeMenuWindows logs the state of Jollycade's window and the game's.
 func describeMenuWindows(pid int) string {
-	return "ui: " + describeWindow(uiHWND) + "; game: " + describeWindow(windowOfPID(pid))
+	out := "ui: " + describeWindow(uiHWND)
+	hs := windowsOfPID(pid)
+	if len(hs) == 0 {
+		return out + "; game: no visible window"
+	}
+	for i, h := range hs {
+		text := make([]uint16, 128)
+		pGetWindowText.Call(h, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+		out += fmt.Sprintf("; game window %d/%d %q: %s", i+1, len(hs), windows.UTF16ToString(text), describeWindow(h))
+	}
+	return out
 }
 
 // foregroundPID is the process owning the foreground window, or 0.
@@ -315,11 +325,17 @@ func takeFrontFrom() {
 }
 
 func focusProcess(pid int) bool {
-	h := windowOfPID(pid)
-	if h == 0 {
+	hs := windowsOfPID(pid)
+	if len(hs) == 0 {
 		return false
 	}
-	forceForeground(h)
+	// The pause menu minimizes every window of the game; bring back the others too.
+	for _, h := range hs[1:] {
+		if r, _, _ := pIsIconic.Call(h); r != 0 {
+			pShowWindowAsync.Call(h, swRestore)
+		}
+	}
+	forceForeground(hs[0])
 	return true
 }
 
@@ -330,18 +346,36 @@ func minimizeProcessForMenu(pid int) {
 	if uiHWND == 0 {
 		return
 	}
-	h := windowOfPID(pid)
-	if h == 0 {
-		return
+	// Every visible window: an older RetroArch (1.8.5, Polycade's) can draw the
+	// game in a window other than the first one found, which kept the game on
+	// screen over the menu.
+	hs := windowsOfPID(pid)
+	for _, h := range hs {
+		pShowWindowAsync.Call(h, 6) // SW_MINIMIZE
 	}
-	pShowWindowAsync.Call(h, 6) // SW_MINIMIZE
 	until := time.Now().Add(250 * time.Millisecond)
-	for time.Now().Before(until) {
-		if r, _, _ := pIsIconic.Call(h); r != 0 {
-			return
+	for _, h := range hs {
+		for time.Now().Before(until) {
+			if r, _, _ := pIsIconic.Call(h); r != 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// windowsOfPID lists a process's visible top-level windows, front first.
+func windowsOfPID(pid int) []uintptr {
+	var out []uintptr
+	eachWindow(func(h uintptr) bool {
+		if pidOfWindow(h) == pid {
+			if v, _, _ := pIsWindowVisible.Call(h); v != 0 {
+				out = append(out, h)
+			}
+		}
+		return true
+	})
+	return out
 }
 
 func closeProcessWindow(pid int) {

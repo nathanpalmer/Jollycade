@@ -769,6 +769,7 @@ func (a *App) presentSessionMenu(s *Session) {
 		return
 	}
 	if s.sys.Emu == "retroarch" && s.cmd != nil && s.cmd.Process != nil {
+		logf("menu: windows before: %s", describeMenuWindows(s.cmd.Process.Pid))
 		minimizeProcessForMenu(s.cmd.Process.Pid)
 	}
 	setUITopmost(true)
