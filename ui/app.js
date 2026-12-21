@@ -53,8 +53,8 @@ async function loadView(keepSel) {
   if (S.view === 'systems') {
     S.kind = 'systems'; title = 'Systems';
     const h = await api('health'); S.health = h;
-    const bad = Object.fromEntries(h.systems.map(s => [s.id, !s.ok]));
-    S.rows = S.boot.systems.map(s => ({ id: s.id, name: s.name, games: s.games, files: s.files, warn: bad[s.id], kind: s.kind, img: s.img }));
+    const bad = Object.fromEntries(h.systems.map(s => [s.id, !s.ok])), copying = Object.fromEntries(h.systems.map(s => [s.id, s.copying]));
+    S.rows = S.boot.systems.map(s => ({ id: s.id, name: s.name, games: s.games, files: s.files, warn: bad[s.id], copying: copying[s.id], kind: s.kind, img: s.img }));
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     S.rows.sort(S.boot.state.sysSort === 'games' ? (a, b) => b.games - a.games || byName(a, b) : byName);
   } else {
@@ -151,7 +151,7 @@ function makeTile(i) {
       const img = new Image(); img.alt = ''; img.decoding = 'async'; img.width = 300; img.height = 300; img.src = 'sysimg?id=' + encodeURIComponent(r.id); img.onerror = glyph; art.append(img);
     } else glyph();
     const cap = el('span', 'cap');
-    cap.append(el('span', 't', r.name), el('span', 's', r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
+    cap.append(el('span', 't', r.name), el('span', 's', r.copying ? 'Copying emulator…' : r.warn ? 'Needs setup' : nf.format(r.games) + (r.games === 1 ? ' game' : ' games')));
     b.append(art, cap);
   } else {
     const art = el('span', 'art');
@@ -375,7 +375,7 @@ async function openDetail(id) {
   if (d.hasMarquee) { const m = new Image(); m.src = `img?id=${id}&k=marquee`; m.alt = g.title; m.width = 400; m.height = 136; m.onerror = () => title.replaceChildren(el('h2', '', g.title)); title.append(m); }
   else title.append(el('h2', '', g.title));
   left.append(title, el('p', 'd-tags', [d.sysName, g.tags].filter(Boolean).join(' · ')));
-  if (d.problem) left.append(el('p', 'problem', d.problem + '. See Settings for what this system needs.'));
+  if (d.problem) left.append(el('p', 'problem', d.problem + (d.copying ? '.' : '. See Settings for what this system needs.')));
   const btns = el('div', 'btns');
   const add = (label, small, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); return b; };
   const auto = d.states.find(s => s.slot === 'auto'); const slots = d.states.filter(s => s.slot !== 'auto');
@@ -701,7 +701,7 @@ async function renderSection() {
     for (const sy of h.systems) {
       const r = el('div', 'h-row ' + (sy.ok ? 'ok' : 'bad'));
       const why = sy.ok ? (sy.core || '') : sy.problem ? sy.problem.replace(/^No emulator core installed for .*\(needs (.*)\)$/, 'needs core: $1') : 'needs BIOS: ' + sy.bios.join(', ');
-      r.append(el('span', 'k', sy.ok ? 'Ready' : 'Setup'), el('span', 'n', sy.name), el('span', 'w', why)); list.append(r);
+      r.append(el('span', 'k', sy.ok ? 'Ready' : sy.copying ? 'Copying' : 'Setup'), el('span', 'n', sy.name), el('span', 'w', why)); list.append(r);
     }
     right.append(list);
     if (h.systems.some(sy => sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');

@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -94,6 +95,7 @@ type App struct {
 	cfgMu     sync.Mutex
 	setupMu   sync.Mutex
 	setupMsg  string
+	importing string // the emulator being copied from Polycade right now ("RetroArch", "MAME"), under setupMu
 	jobsMu    sync.Mutex
 	jobs      map[string]bool
 
@@ -656,8 +658,14 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 }
 
-func (a *App) setSetupMsg(m string) { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
-func (a *App) getSetupMsg() string  { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
+func (a *App) setSetupMsg(m string)  { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
+func (a *App) getSetupMsg() string   { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
+func (a *App) setImporting(n string) { a.setupMu.Lock(); a.importing = n; a.setupMu.Unlock() }
+func (a *App) isImporting(n string) bool {
+	a.setupMu.Lock()
+	defer a.setupMu.Unlock()
+	return a.importing == n
+}
 
 // startExclusive runs fn in the background unless a job with the same name is
 // already running. Two updates at once would download into the same files and
@@ -837,9 +845,12 @@ func (a *App) hGame(w http.ResponseWriter, r *http.Request) {
 	}
 	a.stMu.Unlock()
 	core, emuErr := a.emuFor(s)
+	var copying errCopying
 	res := map[string]any{"game": g, "sysName": s.Name, "emu": s.Emu, "core": core, "fav": fav, "plays": plays, "versions": vers,
 		"hasImage": g.Image != "" || a.artWanted(g), "hasMarquee": g.Marquee != "", "hasVideo": g.Video != "", "states": a.listStates(g), "canStates": s.Emu == "retroarch"}
-	if emuErr != nil {
+	if errors.As(emuErr, &copying) {
+		res["problem"], res["copying"] = emuErr.Error(), true
+	} else if emuErr != nil {
 		res["problem"] = emuErr.Error()
 	} else if miss := a.missingBIOS(s); len(miss) > 0 {
 		res["problem"] = "Missing BIOS: " + strings.Join(miss, ", ")
