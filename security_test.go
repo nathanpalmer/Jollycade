@@ -64,3 +64,20 @@ func TestVerifiedDownload(t *testing.T) {
 		t.Fatal("HTTP accepted")
 	}
 }
+
+// A page on another site that rebinds its DNS name to 127.0.0.1 sends that name as Host.
+func TestLoopbackOnly(t *testing.T) {
+	h := loopbackOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	for host, want := range map[string]int{
+		"127.0.0.1:8777": 204, "localhost:8777": 204, "[::1]:8777": 204, "127.0.0.1": 204,
+		"evil.example:8777": 421, "evil.example": 421, "192.168.1.5:8777": 421,
+	} {
+		req := httptest.NewRequest("GET", "/dev/", nil)
+		req.Host = host
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != want {
+			t.Errorf("host %q: got %d, want %d", host, rr.Code, want)
+		}
+	}
+}

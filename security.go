@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +22,24 @@ var mutationPaths = map[string]bool{
 	"/api/session": true, "/api/rescan": true, "/api/update": true, "/api/cores/install": true,
 	"/api/autostart": true, "/api/quit": true, "/api/log": true, "/api/saverpick": true,
 	"/api/open": true, "/api/reset": true, "/api/power": true,
+}
+
+// loopbackOnly refuses requests whose Host is not a loopback name. The server
+// only listens on 127.0.0.1, but a web page can still reach it through a DNS
+// name that resolves there (DNS rebinding); such requests carry that name.
+func loopbackOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		if ip := net.ParseIP(host); !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
+			http.Error(w, "foreign host rejected", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func protectAPI(path string, next http.HandlerFunc) http.HandlerFunc {

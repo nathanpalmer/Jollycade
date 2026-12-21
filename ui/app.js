@@ -4,7 +4,11 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // Every call goes out as POST with the application header. The server only
 // enforces POST on mutating routes (security.go mutationPaths), so this keeps
 // one list on the server instead of a second copy here that can drift.
-const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : ''), { method: 'POST', headers: { 'X-Jollycade-Request': '1' }, credentials: 'same-origin', referrerPolicy: 'no-referrer' }).then(r => r.json());
+const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : ''), { method: 'POST', headers: { 'X-Jollycade-Request': '1' }, credentials: 'same-origin', referrerPolicy: 'no-referrer' }).then(async r => {
+  const text = await r.text(); // errors from the server's guards are plain text, not JSON
+  if (r.ok && !text.trim()) return {};
+  try { return JSON.parse(text); } catch { return { error: text.trim() || `${r.status} ${r.statusText}` }; }
+});
 const nf = new Intl.NumberFormat();
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -881,6 +885,8 @@ document.addEventListener('click', e => {
 /* ---------- server events ---------- */
 function listen() {
   const es = new EventSource('api/events');
+  let opened = false; // after a reconnect, events may have been missed: reload what is on screen
+  es.onopen = async () => { if (!opened) { opened = true; return; } await loadBoot(); if (S.view === 'settings') renderSection(); else loadView(true); };
   es.onmessage = async m => {
     const { type, data } = JSON.parse(m.data);
     if (type === 'scan') { S.boot.scanning = true; S.boot.scanMsg = data.msg; setStatus(); if (!S.rows.length && S.kind === 'games') showEmpty(); }
