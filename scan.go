@@ -280,11 +280,9 @@ func scanSystem(dir string, sys *System) []*Game {
 		if rel == "" || !strings.HasPrefix(rel, "./") {
 			return ""
 		}
-		p := filepath.Join(dir, filepath.FromSlash(rel[2:]))
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
-		}
-		return ""
+		// gamelist.xml ships with ROM packs, so its paths are untrusted: ./../..
+		// must not be able to point /img at a file outside the system folder.
+		return containedPath(dir, filepath.Join(dir, filepath.FromSlash(rel[2:])))
 	}
 
 	var out []*Game

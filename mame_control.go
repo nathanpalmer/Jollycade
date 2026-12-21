@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -15,11 +16,21 @@ import (
 // evaluated as Lua and no console plugin or network listener is required.
 type mameFileControl struct {
 	path       string
+	dir        string
 	seq        uint64
 	ackTimeout time.Duration
+	closeOnce  sync.Once
 }
 
-func (c *mameFileControl) Close() error { return nil }
+// Close removes the per-session control directory. It is safe to call twice.
+func (c *mameFileControl) Close() error {
+	c.closeOnce.Do(func() {
+		if c.dir != "" {
+			os.RemoveAll(c.dir)
+		}
+	})
+	return nil
+}
 func (c *mameFileControl) Write(b []byte) (int, error) {
 	verb := ""
 	switch strings.TrimSpace(string(b)) {
@@ -99,7 +110,7 @@ end)
 	if err = os.WriteFile(script, []byte(code), 0600); err != nil {
 		return nil, "", err
 	}
-	return &mameFileControl{path: command}, script, nil
+	return &mameFileControl{path: command, dir: dir}, script, nil
 }
 
 func (s *Session) mameCommand(command string) error {
@@ -121,16 +132,8 @@ func polyBezelFile(root, p string) string {
 	if !filepath.IsAbs(p) || !strings.EqualFold(filepath.Ext(p), ".zip") {
 		return ""
 	}
-	r, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return ""
-	}
-	p, err = filepath.EvalSymlinks(p)
-	if err != nil {
-		return ""
-	}
-	rel, err := filepath.Rel(r, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+	p = containedPath(root, p)
+	if p == "" {
 		return ""
 	}
 	z, err := zip.OpenReader(p)

@@ -18,10 +18,10 @@ import (
 
 // ---------- emulator discovery ----------
 
-func (a *App) raExe() string   { return filepath.Join(a.cfg.RetroArchDir, "retroarch.exe") }
+func (a *App) raExe() string   { return filepath.Join(a.retroArchDir(), "retroarch.exe") }
 func (a *App) mameExe() string { return filepath.Join(a.cfg.MameDir, "mame.exe") }
 func (a *App) corePath(c string) string {
-	return filepath.Join(a.cfg.RetroArchDir, "cores", c+"_libretro.dll")
+	return filepath.Join(a.retroArchDir(), "cores", c+"_libretro.dll")
 }
 
 // emuFor returns the core (or emulator) that will run a system, or why it can't run.
@@ -29,7 +29,7 @@ func (a *App) emuFor(s *System) (string, error) {
 	switch s.Emu {
 	case "retroarch":
 		if !exists(a.raExe()) {
-			return "", errors.New("RetroArch is not installed in " + a.cfg.RetroArchDir)
+			return "", errors.New("RetroArch is not installed in " + a.retroArchDir())
 		}
 		for _, c := range s.Cores {
 			if exists(a.corePath(c)) {
@@ -45,8 +45,8 @@ func (a *App) emuFor(s *System) (string, error) {
 	case "pc":
 		return "installed on this PC", nil
 	case "openbor":
-		if !exists(a.cfg.OpenBORExe) {
-			return "", errors.New("OpenBOR.exe is not installed (" + a.cfg.OpenBORExe + ")")
+		if exe := a.openborExe(); !exists(exe) {
+			return "", errors.New("OpenBOR.exe is not installed (" + exe + ")")
 		}
 		return "OpenBOR", nil
 	}
@@ -59,7 +59,7 @@ func (a *App) missingBIOS(s *System) []string {
 		alts := strings.Split(group, "|")
 		ok := false
 		for _, f := range alts {
-			if exists(filepath.Join(a.cfg.RetroArchDir, "system", filepath.FromSlash(f))) {
+			if exists(filepath.Join(a.retroArchDir(), "system", filepath.FromSlash(f))) {
 				ok = true
 				break
 			}
@@ -102,7 +102,7 @@ func (a *App) health() map[string]any {
 		rows = append(rows, row)
 	}
 	return map[string]any{"systems": rows, "ready": ready, "total": total, "missingCores": uniq(needCores), "unknownFolders": unk,
-		"pads": padsConnected(), "retroarchDir": a.cfg.RetroArchDir, "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.cfg.RetroArchDir, "system"), "coreUrl": a.cfg.CoreURL}
+		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL}
 }
 
 func uniq(in []string) []string {
@@ -125,7 +125,7 @@ func (a *App) setupEmulators() {
 		return
 	}
 	jobs := []struct{ name, from, to, probe string }{
-		{"RetroArch", filepath.Join(src, "retroarch"), a.cfg.RetroArchDir, "retroarch.exe"},
+		{"RetroArch", filepath.Join(src, "retroarch"), a.retroArchDir(), "retroarch.exe"},
 		{"MAME", filepath.Join(src, "mame"), a.cfg.MameDir, "mame.exe"},
 	}
 	skip := map[string]bool{"retroarch_debug.exe": true, "mame.sym": true, "logs": true, "recordings": true, "screenshots": true, ".ds_store": true, "retroarch.cfg-old": true}
@@ -134,8 +134,9 @@ func (a *App) setupEmulators() {
 			continue
 		}
 		logf("setup: copying %s from %s", j.name, j.from)
-		a.setupMsg = "Setting up " + j.name + "…"
-		a.emit("setup", map[string]any{"msg": a.setupMsg})
+		msg := "Setting up " + j.name + "…"
+		a.setSetupMsg(msg)
+		a.emit("setup", map[string]any{"msg": msg})
 		n := 0
 		tmpProbe := filepath.Join(j.to, j.probe)
 		err := filepath.Walk(j.from, func(p string, info os.FileInfo, err error) error {
@@ -158,8 +159,9 @@ func (a *App) setupEmulators() {
 			}
 			n++
 			if n%200 == 0 {
-				a.setupMsg = fmt.Sprintf("Setting up %s (%d files)", j.name, n)
-				a.emit("setup", map[string]any{"msg": a.setupMsg})
+				msg := fmt.Sprintf("Setting up %s (%d files)", j.name, n)
+				a.setSetupMsg(msg)
+				a.emit("setup", map[string]any{"msg": msg})
 			}
 			return copyFile(p, dst)
 		})
@@ -172,7 +174,7 @@ func (a *App) setupEmulators() {
 			logf("setup: %s ready (%d files)", j.name, n)
 		}
 	}
-	a.setupMsg = ""
+	a.setSetupMsg("")
 	a.emit("setup", map[string]any{"msg": ""})
 }
 
@@ -297,7 +299,13 @@ func (a *App) saveSlot(s *Session, slot string) error {
 	}
 	s.scratch = scratch
 	dst := a.statePath(s.g, slot)
-	if err := copyFile(scratch, dst); err != nil {
+	tmp := dst + ".tmp"
+	if err := copyFile(scratch, tmp); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	now := time.Now()
@@ -305,8 +313,10 @@ func (a *App) saveSlot(s *Session, slot string) error {
 	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(80 * time.Millisecond) { // its screenshot lands a moment later
 		if fi, err := os.Stat(scratch + ".png"); err == nil && fi.ModTime().After(started.Add(-time.Second)) && fi.Size() > 0 {
 			time.Sleep(120 * time.Millisecond)
-			if copyFile(scratch+".png", dst+".png") == nil {
+			if copyFile(scratch+".png", dst+".png.tmp") == nil && os.Rename(dst+".png.tmp", dst+".png") == nil {
 				os.Chtimes(dst+".png", now, now)
+			} else {
+				os.Remove(dst + ".png.tmp")
 			}
 			break
 		}
@@ -358,6 +368,7 @@ type Session struct {
 	pids       []int
 	pidMu      sync.Mutex
 	cancel     chan struct{}
+	cancelOne  sync.Once
 	busy       sync.Mutex
 	done       chan struct{}
 	logPath    string
@@ -448,7 +459,7 @@ func (a *App) launch(id, mode string) error {
 		if err := os.WriteFile(ov, b.Bytes(), 0o644); err != nil {
 			return err
 		}
-		exe, cwd = a.raExe(), a.cfg.RetroArchDir
+		exe, cwd = a.raExe(), a.retroArchDir()
 		args = []string{"-L", a.corePath(core), g.Path, "--appendconfig", ov, "-v"}
 	case "mame":
 		exe, cwd = a.mameExe(), a.cfg.MameDir
@@ -462,7 +473,8 @@ func (a *App) launch(id, mode string) error {
 			args = append(args, "-state", "")
 		}
 	case "openbor":
-		exe, cwd = a.cfg.OpenBORExe, filepath.Dir(a.cfg.OpenBORExe)
+		exe = a.openborExe()
+		cwd = filepath.Dir(exe)
 		args = []string{g.Path}
 	}
 	var control io.WriteCloser
@@ -515,6 +527,12 @@ func (a *App) launch(id, mode string) error {
 	a.emit("session", map[string]any{"state": "running", "session": s.info()})
 	go func() {
 		err := cmd.Wait()
+		s.mameMu.Lock()
+		if s.mameWriter != nil {
+			s.mameWriter.Close() // removes the per-session MAME control folder
+			s.mameWriter = nil
+		}
+		s.mameMu.Unlock()
 		close(s.done)
 		a.seMu.Lock()
 		if a.sess == s {

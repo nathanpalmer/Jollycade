@@ -116,6 +116,13 @@ func (a *App) saverFiles() (files []saverFile, source string) {
 }
 
 func (a *App) saverMinutes() int {
+	a.stMu.Lock()
+	defer a.stMu.Unlock()
+	return a.saverMinutesLocked()
+}
+
+// saverMinutesLocked is for callers that already hold stMu.
+func (a *App) saverMinutesLocked() int {
 	switch {
 	case a.st.Saver < 0:
 		return 0

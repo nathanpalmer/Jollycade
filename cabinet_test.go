@@ -31,7 +31,7 @@ func fakePolycade(t *testing.T) *httptest.Server {
 }
 
 func TestScreensaverGallery(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())       // Do not read the real cabinet's existing screensaver files.
+	t.Setenv("APPDATA", t.TempDir())         // Do not read the real cabinet's existing screensaver files.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // os.UserConfigDir ignores APPDATA outside Windows.
 	srv := fakePolycade(t)
 	defer srv.Close()

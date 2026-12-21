@@ -12,8 +12,19 @@ import (
 )
 
 func (a *App) saveConfig() {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.saveConfigLocked()
+}
+
+// saveConfigLocked writes config.json atomically. Caller holds cfgMu.
+func (a *App) saveConfigLocked() {
 	b, _ := json.MarshalIndent(a.cfg, "", "  ")
-	os.WriteFile(a.p("config.json"), b, 0o644)
+	p := a.p("config.json")
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		os.Rename(tmp, p)
+	}
 }
 
 func (a *App) status(msg string) {
@@ -89,17 +100,17 @@ func (a *App) updateRetroArch() error {
 		ver = m[1]
 	}
 	newDir := a.p("emulators", "retroarch-"+ver)
-	if strings.EqualFold(a.cfg.RetroArchDir, newDir) && exists(filepath.Join(newDir, "retroarch.exe")) {
+	if strings.EqualFold(a.retroArchDir(), newDir) && exists(filepath.Join(newDir, "retroarch.exe")) {
 		return nil
 	}
 	arc := a.p("data", "dl", "RetroArch-"+ver+".7z")
-	if true {
-		err := a.downloadFile(url, arc, func(d, t int64) {
-			a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading RetroArch %s (%d of %d MB)", ver, d>>20, t>>20)})
-		})
-		if err != nil {
-			return err
-		}
+	// Always download: an archive already on disk has not been checked against
+	// the pinned SHA-256, and reusing it would skip the verification entirely.
+	err := a.downloadFile(url, arc, func(d, t int64) {
+		a.emit("cores", map[string]any{"msg": fmt.Sprintf("Downloading RetroArch %s (%d of %d MB)", ver, d>>20, t>>20)})
+	})
+	if err != nil {
+		return err
 	}
 	a.status("Unpacking RetroArch " + ver + "…")
 	tmp := a.p("data", "dl", "ra-"+ver)
@@ -112,7 +123,7 @@ func (a *App) updateRetroArch() error {
 	}
 	a.status("Installing RetroArch " + ver + "…")
 	copyTree(filepath.Dir(exe), newDir, true)
-	old := a.cfg.RetroArchDir
+	old := a.retroArchDir()
 	for _, d := range []string{"cores", "system", "config"} {
 		copyTree(filepath.Join(old, d), filepath.Join(newDir, d), true)
 	}
@@ -124,14 +135,13 @@ func (a *App) updateRetroArch() error {
 	if !exists(filepath.Join(newDir, "retroarch.exe")) {
 		return errors.New("install failed: retroarch.exe missing in " + newDir)
 	}
-	a.cfg.RetroArchDir = newDir
-	a.saveConfig()
+	a.setRetroArchDir(newDir)
 	logf("update: RetroArch %s active in %s (previous kept in %s)", ver, newDir, old)
 	return nil
 }
 
 func (a *App) installOpenBOR() error {
-	if exists(a.cfg.OpenBORExe) {
+	if exists(a.openborExe()) {
 		return nil
 	}
 	rels, err := ghReleases("DCurrent/openbor")
@@ -157,8 +167,7 @@ func (a *App) installOpenBOR() error {
 			if exe == "" {
 				return errors.New("OpenBOR.exe not found in " + as.Name)
 			}
-			a.cfg.OpenBORExe = exe
-			a.saveConfig()
+			a.setOpenborExe(exe)
 			logf("update: OpenBOR %s installed at %s", r.Tag, exe)
 			return nil
 		}

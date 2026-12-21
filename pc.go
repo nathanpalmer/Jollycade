@@ -502,11 +502,7 @@ func (a *App) exitPC(s *Session) {
 	}
 	pids := pidsUnder(s.g.Dirs)
 	if len(pids) == 0 {
-		select {
-		case <-s.cancel:
-		default:
-			close(s.cancel)
-		}
+		s.cancelOne.Do(func() { close(s.cancel) })
 		return
 	}
 	for _, p := range pids {

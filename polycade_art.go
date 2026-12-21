@@ -31,16 +31,8 @@ func polyArtFile(root, p string, video bool) string {
 	if p == "" || !filepath.IsAbs(p) {
 		return ""
 	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return ""
-	}
-	realPath, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		return ""
-	}
-	rel, err := filepath.Rel(realRoot, realPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+	realPath := containedPath(root, p)
+	if realPath == "" {
 		return ""
 	}
 	f, err := os.Open(realPath)
@@ -48,10 +40,6 @@ func polyArtFile(root, p string, video bool) string {
 		return ""
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return ""
-	}
 	var b [512]byte
 	n, _ := f.Read(b[:])
 	if (!video && rasterArtwork(b[:n])) || (video && strings.HasPrefix(http.DetectContentType(b[:n]), "video/")) {

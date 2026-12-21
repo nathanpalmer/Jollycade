@@ -79,7 +79,6 @@ type App struct {
 
 	scanning bool
 	scanMsg  string
-	setupMsg string
 
 	subsMu sync.Mutex
 	subs   map[chan string]bool
@@ -90,6 +89,9 @@ type App struct {
 	pcMu      sync.Mutex
 	marqueeMu sync.RWMutex
 	marqueeID string
+	cfgMu     sync.Mutex
+	setupMu   sync.Mutex
+	setupMsg  string
 }
 
 var app *App
@@ -223,6 +225,69 @@ func (a *App) loadConfig() {
 	a.saveConfig() // also adds settings introduced by newer versions
 }
 
+// Config values that the settings screens and emulator updates change while
+// the scanner, launcher and UI read them go through these accessors (cfgMu).
+// Mutable field -> accessor:
+//
+//	RomRoots     -> romRoots / setRomRoots
+//	FolderMap    -> folderSystem / setFolderSystem
+//	RetroArchDir -> retroArchDir / setRetroArchDir
+//	OpenBORExe   -> openborExe / setOpenborExe
+func (a *App) romRoots() []string {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return append([]string{}, a.cfg.RomRoots...)
+}
+
+func (a *App) setRomRoots(roots []string) {
+	a.cfgMu.Lock()
+	a.cfg.RomRoots = roots
+	a.saveConfigLocked()
+	a.cfgMu.Unlock()
+}
+
+func (a *App) folderSystem(dir string) string {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.cfg.FolderMap[strings.ToLower(dir)]
+}
+
+func (a *App) setFolderSystem(dir, sys string) {
+	a.cfgMu.Lock()
+	if a.cfg.FolderMap == nil {
+		a.cfg.FolderMap = map[string]string{}
+	}
+	a.cfg.FolderMap[strings.ToLower(dir)] = sys
+	a.saveConfigLocked()
+	a.cfgMu.Unlock()
+}
+
+func (a *App) retroArchDir() string {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.cfg.RetroArchDir
+}
+
+func (a *App) setRetroArchDir(dir string) {
+	a.cfgMu.Lock()
+	a.cfg.RetroArchDir = dir
+	a.saveConfigLocked()
+	a.cfgMu.Unlock()
+}
+
+func (a *App) openborExe() string {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.cfg.OpenBORExe
+}
+
+func (a *App) setOpenborExe(exe string) {
+	a.cfgMu.Lock()
+	a.cfg.OpenBORExe = exe
+	a.saveConfigLocked()
+	a.cfgMu.Unlock()
+}
+
 func (a *App) loadState() {
 	if b, err := os.ReadFile(a.p("data", "state.json")); err == nil {
 		json.Unmarshal(b, &a.st)
@@ -315,7 +380,7 @@ func (a *App) rescan() {
 	a.scanning = true
 	a.mu.Unlock()
 	t0 := time.Now()
-	games, unk := a.scanRoots(a.cfg.RomRoots, func(sys string, done, total int) {
+	games, unk := a.scanRoots(a.romRoots(), func(sys string, done, total int) {
 		a.mu.Lock()
 		a.scanMsg = fmt.Sprintf("Scanning %s (%d of %d)", sys, done+1, total)
 		a.mu.Unlock()
@@ -449,6 +514,9 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 }
 
+func (a *App) setSetupMsg(m string) { a.setupMu.Lock(); a.setupMsg = m; a.setupMu.Unlock() }
+func (a *App) getSetupMsg() string  { a.setupMu.Lock(); defer a.setupMu.Unlock(); return a.setupMsg }
+
 func (a *App) boot() map[string]any {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -479,7 +547,7 @@ func (a *App) boot() map[string]any {
 		}
 	}
 	a.stMu.Lock()
-	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutes(), "sysSort": a.st.SysSort}
+	st := map[string]any{"allVersions": a.st.AllVers, "favs": len(a.st.Fav), "art": a.st.Art, "setup": !a.st.Setup, "sounds": !a.st.Mute, "saver": a.saverMinutesLocked(), "sysSort": a.st.SysSort}
 	var all [][2]string
 	for _, s := range systems {
 		if s.Emu != "pc" {
@@ -493,7 +561,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.setupMsg, "session": sess, "autostart": autostartOn(), "romRoots": a.cfg.RomRoots, "allSystems": all, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "allSystems": all, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].
@@ -625,6 +693,14 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	case "video":
 		p = g.Video
 	case "state":
+		// The slot name becomes part of a file path. Only the slots Jollycade
+		// itself writes are valid; anything else could walk out of saves/.
+		switch q.Get("slot") {
+		case "", "auto", "0", "1", "2", "3", "4":
+		default:
+			http.NotFound(w, r)
+			return
+		}
 		p = a.slotRead(g, q.Get("slot")) + ".png"
 	}
 	if p == "" && q.Get("k") == "" && a.artWanted(g) {
