@@ -438,9 +438,11 @@ function showPlaying(title, sub, running) {
 }
 function hidePlaying() { if (playingOv) { popOverlay(playingOv); playingOv = null; } }
 function closeMenu() { if (menuOv) { popOverlay(menuOv); menuOv = null; } }
+let menuInputReadyAt = 0;
 function openMenu(sess, states) {
+  menuInputReadyAt = performance.now() + 350;
   closeMenu();
-  const dlg = el('div', 'dialog'); dlg.append(el('h2', '', 'Paused'), el('p', 'sub', sess.title + ' · ' + sess.sys));
+  const dlg = el('div', 'dialog'); dlg.append(el('h2', '', sess.emu === 'openbor' || sess.emu === 'pc' ? 'Game Menu' : 'Paused'), el('p', 'sub', sess.title + ' · ' + sess.sys));
   const btns = el('div', 'btns');
   const add = (label, small, fn) => { const b = el('button', 'btn'); b.append(el('span', 'lbl', label)); if (small) b.append(el('small', '', small)); b.onclick = fn; btns.append(b); };
   const cmd = (c, slot) => api('session', { cmd: c, slot: slot || 0 }).then(r => { if (!r.ok) toast(r.error, true); });
@@ -810,6 +812,7 @@ function hints() {
 /* ---------- input: one dispatcher for keyboard and gamepad ---------- */
 const MOVES = { up: 1, down: 1, left: 1, right: 1 };
 function act(a) {
+  if (menuOv && performance.now() < menuInputReadyAt) return;
   if (poke('the controls')) return; // the first press only wakes the screensaver
   const top = S.stack[S.stack.length - 1];
   if (top) {
@@ -837,6 +840,7 @@ function act(a) {
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', PageUp: 'pgup', PageDown: 'pgdn', '[': 'prev', ']': 'next', F1: 'start' };
 window.addEventListener('keydown', e => {
+  if (menuOv && performance.now() < menuInputReadyAt) { e.preventDefault(); return; }
   if (saver) { stopSaver('the keyboard'); e.preventDefault(); return; }
   armIdle();
   const top = S.stack[S.stack.length - 1];

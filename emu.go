@@ -339,25 +339,30 @@ func (a *App) loadSlot(s *Session, slot string) error {
 // ---------- sessions ----------
 
 type Session struct {
-	g         *Game
-	sys       *System
-	cmd       *exec.Cmd
-	started   time.Time
-	menu      bool
-	suspended bool
-	scratch   string // the state file RetroArch itself writes this session
-	pc        bool   // a store game: no child process of ours, followed by its install folder
-	pids      []int
-	pidMu     sync.Mutex
-	cancel    chan struct{}
-	busy      sync.Mutex
-	done      chan struct{}
-	logPath   string
+	g          *Game
+	sys        *System
+	cmd        *exec.Cmd
+	started    time.Time
+	menu       bool
+	suspended  bool
+	scratch    string // the state file RetroArch itself writes this session
+	pc         bool   // a store game: no child process of ours, followed by its install folder
+	pids       []int
+	pidMu      sync.Mutex
+	cancel     chan struct{}
+	busy       sync.Mutex
+	done       chan struct{}
+	logPath    string
+	mameWriter io.WriteCloser
+	mameMu     sync.Mutex
+	menuMu     sync.Mutex
 }
 
 func (s *Session) info() map[string]any {
-	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menu}
+	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.isMenuOpen()}
 }
+
+func (s *Session) isMenuOpen() bool { s.menuMu.Lock(); defer s.menuMu.Unlock(); return s.menu }
 
 func ra(cmd string) {
 	c, err := net.Dial("udp", "127.0.0.1:55355")
@@ -436,6 +441,8 @@ func (a *App) launch(id, mode string) error {
 		exe, cwd = a.mameExe(), a.cfg.MameDir
 		rom := stem(g.Path)
 		args = []string{rom, "-rompath", filepath.Dir(g.Path), "-skip_gameinfo"}
+		args = append(args, "-window", "-nomaximize", "-screen", "auto", "-screen0", "auto")
+		args = append(args, a.mameArtworkArgs(g)...)
 		if resume {
 			args = append(args, "-autosave", "-state", "")
 		} else if !exists(filepath.Join(a.cfg.MameDir, "sta", rom, "1.sta")) {
@@ -444,6 +451,15 @@ func (a *App) launch(id, mode string) error {
 	case "openbor":
 		exe, cwd = a.cfg.OpenBORExe, filepath.Dir(a.cfg.OpenBORExe)
 		args = []string{g.Path}
+	}
+	var control io.WriteCloser
+	if sys.Emu == "mame" {
+		var script string
+		control, script, err = a.prepareMAMEControl()
+		if err != nil {
+			return err
+		}
+		args = append(args, "-autoboot_script", script, "-autoboot_delay", "0")
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = cwd
@@ -455,10 +471,32 @@ func (a *App) launch(id, mode string) error {
 	}
 	logf("launch: %s %q", exe, args)
 	if err := cmd.Start(); err != nil {
+		if control != nil {
+			control.Close()
+		}
 		return err
 	}
 	s := &Session{g: g, sys: sys, cmd: cmd, started: time.Now(), done: make(chan struct{}), logPath: logPath}
 	a.sess = s
+	if sys.Emu == "mame" {
+		go func() {
+			for i := 0; i < 100; i++ {
+				select {
+				case <-s.done:
+					return
+				default:
+				}
+				if fullscreenGame(cmd.Process.Pid) {
+					a.focusSessionGame(s)
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}()
+	}
+	if control != nil {
+		s.mameWriter = control
+	}
 	a.setMarquee(g.ID)
 	a.countPlay(id)
 	a.emit("session", map[string]any{"state": "running", "session": s.info()})
@@ -500,7 +538,7 @@ func (a *App) onPad(ev string) {
 	s := a.sess
 	a.seMu.Unlock()
 	if strings.HasPrefix(ev, "nav:") { // stick and buttons drive the menus whenever no game owns them
-		if (s == nil || s.menu) && uiIsForeground() {
+		if (s == nil || s.isMenuOpen()) && uiIsForeground() {
 			a.emit("pad", map[string]any{"a": ev[4:]})
 		}
 		return
@@ -520,39 +558,99 @@ func (a *App) onPad(ev string) {
 		a.emit("pad", map[string]any{"a": "exit"})
 		return
 	}
-	if s.menu {
-		a.sessionCmd("resume", 0)
-	} else {
-		a.openMenu(s)
+	if err := a.openMenu(s); err != nil {
+		logf("menu: %v", err)
+		focusUI()
+		a.emit("sessionerror", map[string]string{"error": err.Error()})
 	}
 }
 
-func (a *App) openMenu(s *Session) {
+func (a *App) openMenu(s *Session) error {
+	s.menuMu.Lock()
+	if s.menu {
+		s.menuMu.Unlock()
+		a.presentSessionMenu(s)
+		return nil
+	}
+	if s.sys.Emu == "mame" {
+		if err := s.mameCommand("emu.pause()"); err != nil {
+			s.menuMu.Unlock()
+			return err
+		}
+	}
 	s.menu = true
-	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
-		suspendProcess(s.cmd.Process.Pid)
-		s.suspended = true
+	s.menuMu.Unlock()
+	logf("menu: opening for %s (no process suspension)", s.g.Title)
+	a.emit("menu", map[string]any{"open": true, "session": s.info(), "states": a.listStates(s.g)})
+	a.presentSessionMenu(s)
+	return nil
+}
+
+func (a *App) presentSessionMenu(s *Session) {
+	s.menuMu.Lock()
+	defer s.menuMu.Unlock()
+	if !s.menu {
+		return
 	}
 	focusUI()
-	a.emit("menu", map[string]any{"open": true, "session": s.info(), "states": a.listStates(s.g)})
 }
 
-func (a *App) closeMenu(s *Session) {
+func (a *App) closeMenu(s *Session) error {
+	s.menuMu.Lock()
+	if !s.menu {
+		s.menuMu.Unlock()
+		a.focusSessionGame(s)
+		return nil
+	}
+	if s.sys.Emu == "mame" {
+		if err := s.mameCommand("emu.unpause()"); err != nil {
+			s.menuMu.Unlock()
+			return err
+		}
+	}
 	if s.suspended {
 		resumeProcess(s.cmd.Process.Pid)
 		s.suspended = false
 	}
 	s.menu = false
+	s.menuMu.Unlock()
 	a.emit("menu", map[string]any{"open": false})
-	if s.pc {
-		for _, p := range s.livePIDs() {
-			if focusProcess(p) {
-				break
+	a.focusSessionGame(s)
+	return nil
+}
+
+// Let the browser finish replacing/focusing its overlay before handing keyboard
+// focus back to the emulator. Ignore a stale request if the menu reopened.
+func (a *App) focusSessionGame(s *Session) {
+	time.AfterFunc(200*time.Millisecond, func() {
+		if s.done != nil {
+			select {
+			case <-s.done:
+				return
+			default:
 			}
 		}
-		return
-	}
-	focusProcess(s.cmd.Process.Pid)
+		a.seMu.Lock()
+		active := a.sess == s
+		a.seMu.Unlock()
+		if !active || s.isMenuOpen() {
+			return
+		}
+		if s.pc {
+			for _, p := range s.livePIDs() {
+				if focusProcess(p) {
+					break
+				}
+			}
+			return
+		}
+		if s.cmd != nil && s.cmd.Process != nil {
+			if s.sys.Emu == "mame" {
+				fullscreenGame(s.cmd.Process.Pid)
+			}
+			focusProcess(s.cmd.Process.Pid)
+		}
+	})
 }
 
 func (a *App) sessionCmd(cmd string, slot int) error {
@@ -564,11 +662,9 @@ func (a *App) sessionCmd(cmd string, slot int) error {
 	}
 	switch cmd {
 	case "resume":
-		a.closeMenu(s)
+		return a.closeMenu(s)
 	case "menu":
-		if !s.menu {
-			a.openMenu(s)
-		}
+		return a.openMenu(s)
 	case "save", "load", "reset":
 		if s.sys.Emu != "retroarch" {
 			return errors.New("not available for this emulator")
@@ -579,7 +675,9 @@ func (a *App) sessionCmd(cmd string, slot int) error {
 		if cmd == "load" && !exists(a.slotRead(s.g, strconv.Itoa(slot))) {
 			return errors.New("nothing is saved in that slot")
 		}
-		a.closeMenu(s)
+		if err := a.closeMenu(s); err != nil {
+			return err
+		}
 		go func() {
 			s.busy.Lock()
 			defer s.busy.Unlock()
@@ -627,6 +725,9 @@ func (a *App) exitGame() {
 		return
 	}
 	pid := s.cmd.Process.Pid
+	if s.sys.Emu == "mame" {
+		s.mameCommand("emu.unpause(); manager.machine:exit()")
+	}
 	if s.suspended {
 		resumeProcess(pid)
 		s.suspended = false
@@ -638,6 +739,9 @@ func (a *App) exitGame() {
 		case <-time.After(d):
 			return false
 		}
+	}
+	if s.sys.Emu == "mame" && wait(2*time.Second) {
+		return
 	}
 	if s.sys.Emu == "retroarch" {
 		ra("QUIT")

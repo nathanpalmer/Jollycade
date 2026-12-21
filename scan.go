@@ -34,6 +34,7 @@ type Game struct {
 	Rating  float64  `json:"rating,omitempty"`
 	Image   string   `json:"-"`
 	Marquee string   `json:"-"`
+	Bezel   string   `json:"-"`
 	Video   string   `json:"-"`
 	Size    int64    `json:"size,omitempty"`
 	Dirs    []string `json:"-"` // PC store games: install folders, used to tell when the game is running
