@@ -93,6 +93,11 @@ type App struct {
 	cfgMu     sync.Mutex
 	setupMu   sync.Mutex
 	setupMsg  string
+
+	// Scan cache, for folders whose contents did not change since the last
+	// scan. Only touched by one scan at a time (see scanning).
+	scanStamps map[string]int64
+	scanGames  []*Game
 }
 
 var app *App
@@ -395,10 +400,17 @@ func (a *App) saveState() {
 }
 
 type cacheFile struct {
+	Version int
+	Stamps  map[string]int64 // system folder|system id -> dirStamp at the last scan
 	Games   []*Game
 	Extra   []gameExtra
 	Unknown []string
 }
+
+// scanCacheVersion guards against reusing a cache written by different scan
+// logic. Bump it whenever scanSystem's output changes.
+const scanCacheVersion = 1
+
 type gameExtra struct {
 	Sort, Key, Image, Marquee, Video string
 	Score                            int
@@ -412,12 +424,16 @@ func (a *App) loadCache() {
 	}
 	defer f.Close()
 	var c cacheFile
-	if gob.NewDecoder(f).Decode(&c) != nil || len(c.Extra) != len(c.Games) {
+	if gob.NewDecoder(f).Decode(&c) != nil || c.Version != scanCacheVersion || len(c.Extra) != len(c.Games) {
 		return
 	}
 	for i, g := range c.Games {
 		e := c.Extra[i]
 		g.Sort, g.Key, g.Image, g.Marquee, g.Video, g.Score, g.PrimSys, g.PrimAll = e.Sort, e.Key, e.Image, e.Marquee, e.Video, e.Score, e.PrimSys, e.PrimAll
+	}
+	a.scanStamps, a.scanGames = c.Stamps, c.Games
+	if a.scanStamps == nil {
+		a.scanStamps = map[string]int64{}
 	}
 	a.setGames(c.Games, c.Unknown)
 	logf("cache: %d games", len(c.Games))
@@ -425,7 +441,7 @@ func (a *App) loadCache() {
 
 func (a *App) saveCache() {
 	a.mu.RLock()
-	c := cacheFile{Unknown: a.unk}
+	c := cacheFile{Version: scanCacheVersion, Stamps: a.scanStamps, Unknown: a.unk}
 	for _, g := range a.games {
 		if isPC(g) { // store games are read fresh at every start
 			continue
@@ -474,6 +490,7 @@ func (a *App) rescan() {
 		a.mu.Unlock()
 		a.emit("scan", map[string]any{"msg": a.scanMsg})
 	})
+	a.scanGames = games // so a later rescan can reuse unchanged folders
 	a.pcMu.Lock()
 	a.setGames(a.withPC(games), unk)
 	a.pcMu.Unlock()

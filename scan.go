@@ -156,6 +156,48 @@ func regionScore(tags string) int {
 
 type scanProgress func(sys string, done, total int)
 
+// dirStamp is a cheap fingerprint of a system folder: the newest modification
+// time of its directories (to depth+3, to cover media folders) plus
+// gamelist.xml. Adding, removing or renaming a ROM changes its folder's mtime
+// and editing the gamelist changes the file. In-place content changes are not
+// detected, which is fine: they change nothing Jollycade reads.
+func dirStamp(dir string, depth int) int64 {
+	var stamp int64
+	note := func(p string) {
+		if st, err := os.Stat(p); err == nil && st.ModTime().UnixNano() > stamp {
+			stamp = st.ModTime().UnixNano()
+		}
+	}
+	var walk func(d string, level int)
+	walk = func(d string, level int) {
+		note(d)
+		ents, err := os.ReadDir(d)
+		if err != nil {
+			return
+		}
+		for _, e := range ents {
+			if e.IsDir() && level < depth+3 {
+				walk(filepath.Join(d, e.Name()), level+1)
+			}
+		}
+	}
+	walk(dir, 1)
+	note(filepath.Join(dir, "gamelist.xml"))
+	return stamp
+}
+
+// cachedGamesIn returns the games from a previous scan that live under dir.
+func cachedGamesIn(games []*Game, dir string) []*Game {
+	prefix := strings.ToLower(filepath.Clean(dir)) + string(os.PathSeparator)
+	var out []*Game
+	for _, g := range games {
+		if strings.HasPrefix(strings.ToLower(g.Path), prefix) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // scanRoots walks every ROM root and returns all games found plus folders that were not recognised.
 func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, unknown []string) {
 	type job struct {
@@ -183,17 +225,36 @@ func (a *App) scanRoots(roots []string, progress scanProgress) (games []*Game, u
 			}
 		}
 	}
+	if a.scanStamps == nil {
+		a.scanStamps = map[string]int64{}
+	}
+	reused := 0
 	seen := map[string]bool{}
 	for i, j := range jobs {
 		if progress != nil {
 			progress(j.sys.Name, i, len(jobs))
 		}
-		for _, g := range scanSystem(j.dir, j.sys) {
+		key := strings.ToLower(j.dir) + "|" + j.sys.ID
+		stamp := dirStamp(j.dir, j.sys.Depth)
+		var found []*Game
+		if a.scanStamps[key] == stamp { // unchanged since the last scan: reuse its games
+			found = cachedGamesIn(a.scanGames, j.dir)
+		}
+		if found == nil {
+			found = scanSystem(j.dir, j.sys)
+			a.scanStamps[key] = stamp
+		} else {
+			reused++
+		}
+		for _, g := range found {
 			if !seen[g.ID] {
 				seen[g.ID] = true
 				games = append(games, g)
 			}
 		}
+	}
+	if reused > 0 {
+		logf("scan: reused %d of %d unchanged system folders", reused, len(jobs))
 	}
 	markPrimaries(games)
 	sort.SliceStable(games, func(a, b int) bool { return games[a].Sort < games[b].Sort })
