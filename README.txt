@@ -35,7 +35,7 @@ INSTALL
   1. Run Jollycade.exe. Windows may warn that the publisher is unknown (the file is not
      code-signed): choose "More info" then "Run anyway".
   2. Follow the setup screens with the stick and the A button:
-       - install to C:\Jollycade (or keep it where it is)
+       - install to C:\Jollycade-Local-Trial (or keep it where it is)
        - choose your ROM folder
        - download emulators (RetroArch, cores, MAME, OpenBOR) from their official sites
        - choose whether to fetch box art and whether Jollycade starts with Windows

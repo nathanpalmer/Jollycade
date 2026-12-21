@@ -115,6 +115,6 @@ save slots. The fake PC-store session test is skipped on Windows because its bac
 exists only on non-Windows platforms. Real games and hardware are not comprehensively
 play-tested. See the included test log for exact results.
 
-To build: run build-local.ps1 in this source directory using Go 1.27.5 (or set GoExe
-to another trusted Go compiler). Source and resource-tool dependencies are pinned and
+To build: run build-local.ps1 in this source directory with Go 1.24 or newer (go.mod's
+minimum; the trial build itself used Go 1.27.5), or set GoExe to another trusted Go compiler. Source and resource-tool dependencies are pinned and
 checked through Go's checksum database. Keep the MIT license and original attribution.
