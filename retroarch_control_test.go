@@ -4,6 +4,7 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestRetroArchMenuConfirmsStateWithoutDoubleToggle(t *testing.T) {
@@ -62,5 +63,61 @@ func TestRetroArchMenuConfirmsStateWithoutDoubleToggle(t *testing.T) {
 	}
 	if toggles.Load() != 2 {
 		t.Fatal("sent a toggle without valid status")
+	}
+}
+
+// A RetroArch that never answers GET_STATUS still gets a working menu: one
+// blind toggle to pause, one to resume, as Jollycade did before it could ask.
+func TestRetroArchMenuWithoutStatus(t *testing.T) {
+	c, err := net.ListenPacket("udp", "127.0.0.1:55355")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var toggles atomic.Int32
+	go func() {
+		b := make([]byte, 1024)
+		for {
+			n, _, err := c.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			if string(b[:n]) == "PAUSE_TOGGLE" {
+				toggles.Add(1)
+			}
+		}
+	}()
+	a := &App{subs: map[chan string]bool{}}
+	s := &Session{g: &Game{ID: "batman", Title: "Batman", Sys: "nes"}, sys: systemByID["nes"]}
+	if err := a.openMenu(s); err != nil || !s.isMenuOpen() {
+		t.Fatalf("menu did not open without status: %v", err)
+	}
+	if err := a.closeMenu(s); err != nil || s.isMenuOpen() {
+		t.Fatalf("menu did not close without status: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if toggles.Load() != 2 {
+		t.Fatalf("toggles = %d, want 2", toggles.Load())
+	}
+}
+
+func TestRetroArchStatusWithoutDetails(t *testing.T) {
+	c, err := net.ListenPacket("udp", "127.0.0.1:55355")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	go func() {
+		b := make([]byte, 1024)
+		for {
+			_, peer, err := c.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			c.WriteTo([]byte("GET_STATUS PAUSED\n"), peer)
+		}
+	}()
+	if p, err := raPaused(); err != nil || !p {
+		t.Fatalf("bare PAUSED not understood: %v %v", p, err)
 	}
 }

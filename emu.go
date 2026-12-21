@@ -407,6 +407,7 @@ type Session struct {
 	started    time.Time
 	menu       bool
 	suspended  bool
+	raBlind    bool   // RetroArch was paused without a confirmed state; resume must not insist on one
 	scratch    string // the state file RetroArch itself writes this session
 	pc         bool   // a store game: no child process of ours, followed by its install folder
 	pids       []int
@@ -691,7 +692,17 @@ func (a *App) openMenu(s *Session) error {
 		return nil
 	}
 	if s.sys.Emu == "retroarch" {
-		if err := raSetPaused(true); err != nil {
+		toggled, err := raSetPaused(true)
+		switch {
+		case err == nil:
+		case toggled: // it took the toggle but never said so: it is almost certainly paused
+			logf("menu: %v; opening the menu anyway", err)
+			s.raBlind = true
+		case errors.Is(err, errRANoReply): // no status at all: pause blind, as Jollycade did before it could ask
+			logf("menu: %v; pausing without confirmation", err)
+			ra("PAUSE_TOGGLE")
+			s.raBlind = true
+		default: // RetroArch answered that nothing is running
 			s.menuMu.Unlock()
 			return err
 		}
@@ -736,7 +747,18 @@ func (a *App) closeMenu(s *Session) error {
 	logf("menu: close requested for %s", s.g.Title)
 	s.menuMu.Lock()
 	if s.sys.Emu == "retroarch" {
-		if err := raSetPaused(false); err != nil {
+		toggled, err := raSetPaused(false)
+		blind := s.raBlind
+		s.raBlind = false
+		switch {
+		case err == nil:
+		case blind || toggled || errors.Is(err, errRANoReply):
+			// Never leave the player stuck in the menu over a status RetroArch cannot report.
+			logf("menu: %v; returning to the game anyway", err)
+			if blind && !toggled && errors.Is(err, errRANoReply) {
+				ra("PAUSE_TOGGLE") // undo the blind pause
+			}
+		default:
 			s.menuMu.Unlock()
 			return err
 		}
