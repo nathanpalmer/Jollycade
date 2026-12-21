@@ -3,7 +3,7 @@
 ## Requirements
 
 - Go 1.24 or newer. No C compiler (CGO is off). Cross-compiles from Linux or macOS.
-- To run it: Windows 10 or 11 with the WebView2 runtime (part of Windows 11, and of any PC with Edge).
+- To run it: Windows 10 or 11 with Microsoft Edge or Chrome installed. The local trial uses separate fullscreen browser profiles; WebView2 remains a fallback.
 
 ## Build the exe
 
@@ -12,8 +12,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsg
 ```
 
 - `-H windowsgui` stops a console window opening.
-- The icon comes from `rsrc_windows_amd64.syso`, generated from `icon.ico` with `github.com/akavel/rsrc` (`rsrc -ico icon.ico -arch amd64`). Regenerate it only if you change the icon.
-- `go.mod` replaces `golang.org/x/sys` with its GitHub mirror at v0.28.0. That was for a build machine that could only reach GitHub. Remove the `replace` line if you prefer the normal module path.
+- `build-local.ps1` regenerates `rsrc_windows_amd64.syso` from `icon.ico` with pinned `github.com/akavel/rsrc@v0.10.2`. It verifies dependencies, hashes the source inputs, embeds the manifest hash, and checks two builds for identical output.
+- `go.mod` uses `golang.org/x/sys v0.28.0` directly. Executable/core downloads at runtime require separately trusted URL-to-SHA-256 pins; see `LOCAL-BUILD.md`.
 - The UI in `ui/` is embedded with `go:embed`. There is no JavaScript build step and no npm.
 
 ## Run without Windows (development)
@@ -35,7 +35,7 @@ Serves the UI at `http://127.0.0.1:8777/dev/` for any browser. On non-Windows bu
 go test .
 ```
 
-About 25 seconds. They use a fake RetroArch (a UDP listener that answers network commands), fake Steam/Xbox/GOG folders and a fake Polycade playlist server. No real emulator is ever started by the tests.
+About 25 seconds. They use a fake RetroArch (a UDP listener that answers network commands), fake Steam/Xbox/GOG folders and a fake Polycade playlist server. Real emulator tests are skipped by default. Opt in with `JOLLYCADE_TEST_MAME_DIR` or `JOLLYCADE_TEST_RA_DIR`; they require locally installed compatible emulators and the cabinet ROMs. `JOLLYCADE_TEST_RA_BROWSER=1` additionally checks the real fullscreen browser handoff. Test saves are isolated.
 
 ## Layout
 
@@ -59,3 +59,7 @@ About 25 seconds. They use a fake RetroArch (a UDP listener that answers network
 One Go process runs a web server on `127.0.0.1` at a random port behind a random path token and shows it in a WebView2 window. The control panel is read with XInput in Go and sent to the page as events. Games run as separate processes. RetroArch is controlled over its UDP network command port (55355).
 
 Save slots: RetroArch 1.22.2 ignored `state_slot` from an appended config, so Jollycade owns the slot files itself (`<game>.slotN.state`). A save tells RetroArch to save, finds the file that changed, and copies it to the slot. A load copies the slot back and tells RetroArch to load.
+
+Run `node exit_input_test.js` for the actual browser key-handler regression. It covers Escape before/after the Guide event, held-key repeats, and ordinary Back navigation.
+
+The latest physical cabinet fix addresses the observed Guide-plus-Escape Resume conflict. Confirmation that the corrected build keeps the menu visible after the physical Exit button is still pending; automated API/keyboard tests do not substitute for that check.

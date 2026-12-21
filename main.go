@@ -25,7 +25,10 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const version = "1.6.0"
+const version = "1.6.0-local.9"
+
+// Populated by the build script from the included source-file manifest.
+var buildSourceSHA = "development"
 
 type Config struct {
 	DownloadSHA256 map[string]string `json:"downloadSHA256,omitempty"`
@@ -121,6 +124,7 @@ func main() {
 	}
 	logFile, _ = os.OpenFile(lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	logf("---- arcade %s starting in %s", version, dir)
+	logf("source manifest SHA-256: %s", buildSourceSHA)
 
 	app = &App{dir: dir, byID: map[string]*Game{}, subs: map[chan string]bool{}}
 	app.loadConfig()
