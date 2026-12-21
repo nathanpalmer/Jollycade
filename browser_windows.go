@@ -88,13 +88,16 @@ func runBrowserUI(url, dataPath string, fullscreen bool) (handled, crashed bool)
 	if la := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(la) {
 		profile = filepath.Join(la, "Jollycade", "ui")
 	}
+	// CalculateNativeWinOcclusion off: the browser must not treat its window as
+	// hidden (and stop drawing it) while a fullscreen game covers it, or the pause
+	// menu can come to the front undrawn.
 	for _, exe := range candidates {
 		if !filepath.IsAbs(exe) || !exists(exe) {
 			continue
 		}
-		args := []string{"--app=" + url, "--user-data-dir=" + profile + "-browser", "--no-first-run", "--disable-sync", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required"}
+		args := []string{"--app=" + url, "--user-data-dir=" + profile + "-browser", "--no-first-run", "--disable-sync", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required", "--disable-features=CalculateNativeWinOcclusion"}
 		if fullscreen {
-			args = []string{"--kiosk", url, "--user-data-dir=" + profile + "-fullscreen", "--no-first-run", "--disable-sync", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required"}
+			args = []string{"--kiosk", url, "--user-data-dir=" + profile + "-fullscreen", "--no-first-run", "--disable-sync", "--no-default-browser-check", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required", "--disable-features=CalculateNativeWinOcclusion"}
 		}
 		browserMu.Lock()
 		browserFullscreen = fullscreen

@@ -774,6 +774,10 @@ func (a *App) presentSessionMenu(s *Session) {
 	setUITopmost(true)
 	focusUI()
 	go func() { // say in the log whether the menu really reached the front, and by whom it was blocked
+		if s.cmd != nil && s.cmd.Process != nil {
+			pid := s.cmd.Process.Pid
+			time.AfterFunc(700*time.Millisecond, func() { logf("menu: windows after 0.7s: %s", describeMenuWindows(pid)) })
+		}
 		for try := 0; try < 3; try++ {
 			time.Sleep(300 * time.Millisecond)
 			if uiIsForeground() || !s.isMenuOpen() {

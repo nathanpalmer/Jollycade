@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,8 @@ var (
 	pGetWindow                = user32.NewProc("GetWindow")
 	pSetFocus                 = user32.NewProc("SetFocus")
 	pAttachThreadInput        = user32.NewProc("AttachThreadInput")
+	pGetWindowLongPtr         = user32.NewProc("GetWindowLongPtrW")
+	pGetWindowRect            = user32.NewProc("GetWindowRect")
 	pBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	pNtResumeProcess          = ntdll.NewProc("NtResumeProcess")
 	uiHWND                    uintptr
@@ -214,6 +217,26 @@ func windowOfPID(pid int) uintptr {
 }
 
 func processHasWindow(pid int) bool { return windowOfPID(pid) != 0 }
+
+// describeWindow says, for the log, where a window is and how it is shown.
+func describeWindow(h uintptr) string {
+	if h == 0 {
+		return "no window"
+	}
+	vis, _, _ := pIsWindowVisible.Call(h)
+	icon, _, _ := pIsIconic.Call(h)
+	ex, _, _ := pGetWindowLongPtr.Call(h, ^uintptr(19)) // GWL_EXSTYLE (-20)
+	var r struct{ L, T, R, B int32 }
+	pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
+	fg, _, _ := pGetForegroundWindow.Call()
+	return fmt.Sprintf("visible=%v minimized=%v topmost=%v front=%v at %d,%d %dx%d",
+		vis != 0, icon != 0, ex&0x8 != 0, fg == h, r.L, r.T, r.R-r.L, r.B-r.T)
+}
+
+// describeMenuWindows logs the state of Jollycade's window and the game's.
+func describeMenuWindows(pid int) string {
+	return "ui: " + describeWindow(uiHWND) + "; game: " + describeWindow(windowOfPID(pid))
+}
 
 // foregroundPID is the process owning the foreground window, or 0.
 func foregroundPID() int {

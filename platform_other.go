@@ -20,6 +20,7 @@ func minimizeForeground()                              {}
 func setUITopmost(on bool)                             {}
 func takeFrontFrom()                                   {}
 func foregroundPID() int                               { return 0 }
+func describeMenuWindows(pid int) string               { return "" }
 func fullscreenGame(pid int) bool                      { return false }
 func closeProcessWindow(pid int)                       {}
 func resumeProcess(pid int)                            {}

@@ -923,8 +923,17 @@ function listen() {
     else if (type === 'state') toast(data.msg, !data.ok);
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
-    else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }
+    else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); logShown('pause menu'); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }
   };
+}
+// Leave a line in arcade.log saying the page got an event and whether it could
+// draw it: a page Windows treats as hidden gets no animation frames.
+function logShown(what) {
+  const at = performance.now(), info = () => `visibility=${document.visibilityState}, focus=${document.hasFocus()}`;
+  api('log', { m: `${what} received (${info()})` }).catch(() => {});
+  let drawn = false;
+  requestAnimationFrame(() => { drawn = true; api('log', { m: `${what} drawn after ${Math.round(performance.now() - at)}ms (${info()})` }).catch(() => {}); });
+  setTimeout(() => { if (!drawn) api('log', { m: `${what} not drawn after 2s (${info()})` }).catch(() => {}); }, 2000);
 }
 function lastLine(log) { const l = (log || '').trim().split(/\r?\n/).filter(Boolean); return (l[l.length - 1] || 'See data\\last-run.log for details.').slice(0, 160); }
 
