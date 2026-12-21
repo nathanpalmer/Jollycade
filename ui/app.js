@@ -174,6 +174,7 @@ function renderTiles() {
   for (let i = first; i <= last; i++) if (!S.tiles.has(i)) { const t = makeTile(i); S.tiles.set(i, t); grid.append(t); }
   for (const [i, t] of S.tiles) t.classList.toggle('sel', i === S.sel && S.zone === 'grid');
   markLetter();
+
 }
 function ensureVisible(instant) {
   const row = Math.floor(S.sel / S.cols), top = row * S.rowH, h = scroller.clientHeight, pad = S.rowH * 0.25;
@@ -840,6 +841,13 @@ function act(a) {
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', PageUp: 'pgup', PageDown: 'pgdn', '[': 'prev', ']': 'next', F1: 'start' };
 window.addEventListener('keydown', e => {
+  // The cabinet Exit button sends both XInput Guide and keyboard Escape.
+  // Either signal opens the game menu; neither may act as Back and resume it.
+  if (e.key === 'Escape' && S.session) {
+    e.preventDefault();
+    if (!e.repeat) api('session', { cmd: 'menu' }).then(r => { if (!r.ok) toast(r.error, true); });
+    return;
+  }
   if (menuOv && performance.now() < menuInputReadyAt) { e.preventDefault(); return; }
   if (saver) { stopSaver('the keyboard'); e.preventDefault(); return; }
   armIdle();

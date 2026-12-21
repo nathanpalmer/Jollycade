@@ -350,6 +350,7 @@ func padWatcher(cb func(string)) {
 			}
 			guide := st.Buttons&0x0400 != 0
 			if guide && !guideWas[i] {
+				logf("pad %d: Guide pressed, buttons=%04x", i, st.Buttons)
 				cb("menu")
 			}
 			guideWas[i] = guide

@@ -417,6 +417,7 @@ func (a *App) routes(mux *http.ServeMux, pre string) {
 	})
 	h("/api/session", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		logf("session request: cmd=%q slot=%q", q.Get("cmd"), q.Get("slot"))
 		slot, _ := strconv.Atoi(q.Get("slot"))
 		err := a.sessionCmd(q.Get("cmd"), slot)
 		res := map[string]any{"ok": err == nil}

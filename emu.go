@@ -429,6 +429,9 @@ func (a *App) launch(id, mode string) error {
 		kv("state_slot", "0")
 		kv("notification_show_save_state", "false")
 		kv("quit_press_twice", "false")
+		// The cabinet Exit button also emits Escape. Jollycade owns that signal;
+		// RetroArch must not quit the game before the Guide handler can pause it.
+		kv("input_exit_emulator", "nul")
 		// Pause explicitly through RetroArch, independently of browser focus.
 		kv("pause_nonactive", "false")
 		kv("config_save_on_exit", "false")
@@ -607,6 +610,7 @@ func (a *App) presentSessionMenu(s *Session) {
 }
 
 func (a *App) closeMenu(s *Session) error {
+	logf("menu: close requested for %s", s.g.Title)
 	s.menuMu.Lock()
 	if s.sys.Emu == "retroarch" {
 		if err := raSetPaused(false); err != nil {
