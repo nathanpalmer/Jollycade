@@ -193,7 +193,7 @@ func main() {
 		select {}
 	}
 	runUI(url, filepath.Join(dir, "data", "webview"), app.cfg.Fullscreen)
-	if s := app.sess; s != nil && !s.pc { // an emulator is closed with Jollycade; a store game is left running
+	if s := app.session(); s != nil && !s.pc { // an emulator is closed with Jollycade; a store game is left running
 		app.exitGame()
 	}
 	logf("bye")

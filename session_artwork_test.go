@@ -134,6 +134,7 @@ func TestMarqueeUsesImageFallbackAndProtectsSelection(t *testing.T) {
 func TestPolycadeDefaultMarquee(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("APPDATA", root)
+	t.Setenv("XDG_CONFIG_HOME", root) // os.UserConfigDir ignores APPDATA outside Windows
 	p := filepath.Join(root, "Polycade AGS", "Second Screen Background", "Polycade Marquee Background.png")
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		t.Fatal(err)

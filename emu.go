@@ -338,6 +338,14 @@ func (a *App) loadSlot(s *Session, slot string) error {
 
 // ---------- sessions ----------
 
+// session returns the running session, if any. Always read a.sess through this
+// (or under seMu) so the watcher goroutines that clear it cannot race.
+func (a *App) session() *Session {
+	a.seMu.Lock()
+	defer a.seMu.Unlock()
+	return a.sess
+}
+
 type Session struct {
 	g          *Game
 	sys        *System

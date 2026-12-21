@@ -1,8 +1,10 @@
-const MUTATIONS = new Set(['/api/marquee/select','/api/roms','/api/assign','/api/setupdone','/api/install','/api/uninstall','/api/fav','/api/pref','/api/launch','/api/session','/api/rescan','/api/update','/api/cores/install','/api/autostart','/api/quit','/api/log','/api/saverpick','/api/open','/api/reset','/api/power']);
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : ''), { method: MUTATIONS.has('/api/' + path) ? 'POST' : 'GET', headers: { 'X-Jollycade-Request': '1' }, credentials: 'same-origin', referrerPolicy: 'no-referrer' }).then(r => r.json());
+// Every call goes out as POST with the application header. The server only
+// enforces POST on mutating routes (security.go mutationPaths), so this keeps
+// one list on the server instead of a second copy here that can drift.
+const api = (path, params) => fetch('api/' + path + (params ? '?' + new URLSearchParams(params) : ''), { method: 'POST', headers: { 'X-Jollycade-Request': '1' }, credentials: 'same-origin', referrerPolicy: 'no-referrer' }).then(r => r.json());
 const nf = new Intl.NumberFormat();
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
