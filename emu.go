@@ -877,13 +877,32 @@ func (a *App) focusSessionGame(s *Session) {
 			if s.sys.Emu == "mame" {
 				fullscreenGame(s.cmd.Process.Pid)
 			}
-			focusProcess(s.cmd.Process.Pid)
 			s.menuMu.Lock()
 			back := s.raWindowed
 			s.raWindowed = false
 			s.menuMu.Unlock()
-			if back {
-				ra("FULLSCREEN_TOGGLE")
+			if !back {
+				focusProcess(s.cmd.Process.Pid)
+				return
+			}
+			// Back to fullscreen. RetroArch replaces its window when it switches,
+			// and the new one opens behind Jollycade: keep handing it the front
+			// until it has held it for a moment.
+			ra("FULLSCREEN_TOGGLE")
+			pid, held := s.cmd.Process.Pid, 0
+			for end := time.Now().Add(4 * time.Second); time.Now().Before(end) && held < 3; time.Sleep(150 * time.Millisecond) {
+				if s.isMenuOpen() {
+					return
+				}
+				if s.ownsForeground() {
+					held++
+					continue
+				}
+				held = 0
+				focusProcess(pid)
+			}
+			if held < 3 {
+				logf("menu: RetroArch did not take the front back after fullscreen (%q is in front)", foregroundExe())
 			}
 		}
 	})
