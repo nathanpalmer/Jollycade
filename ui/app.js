@@ -554,7 +554,13 @@ async function runSetup() {
     await ask('Where Are Your Games?', 'Jollycade reads ROMs from one folder with a subfolder per system. Nothing in it is ever changed.', [['Choose Folder', 1]], { noBack: true });
     const p = await pickFolder(roots[0] || ''); if (p) { await api('roms', { set: p }); roots = [p]; toast('Scanning ' + p + '…'); }
   }
-  const emu = await ask('Emulators', 'Jollycade copies the emulators already installed by Polycade. Downloads require trusted checksums configured separately; you can use your existing emulators now.', [['Use Existing Emulators', 0], ['Download Verified Components', 1, 'requires trusted checksums']], { noBack: true });
+  // Polycade's emulators are copied automatically at start; say what was found, so a missing copy is not a surprise later.
+  const h = await api('health'), found = [];
+  if (h.retroarch || h.importRetroArch || b.setupMsg) found.push('RetroArch');
+  if (h.mame || h.importMame) found.push('MAME');
+  const emu = found.length
+    ? await ask('Emulators', `Found Polycade's ${found.join(' and ')}. Jollycade copies ${found.length > 1 ? 'them' : 'it'} into its own folder and uses ${found.length > 1 ? 'them' : 'it'}; Polycade's copy is not changed.`, [['Use Existing Emulators', 0, 'recommended'], ['Download Verified Emulators', 1, 'RetroArch 1.22.2, MAME, cores']], { noBack: true })
+    : await ask('Emulators', `No Polycade emulators were found in ${h.importFrom || 'the Polycade folder'}. Jollycade can download RetroArch, MAME and the cores, each checked against a known hash.`, [['Download Verified Emulators', 1, 'a few hundred MB'], ['Later', 0, 'Settings > Update Emulators']], { noBack: true });
   if (emu) api('update');
   const art = await ask('Download Box Art?', 'Optional: requests share game titles with GitHub for libretro artwork, or Steam app IDs with the Steam image CDN. No account credentials are sent.', [['No', 0], ['Yes', 1]], { noBack: true });
   await api('pref', { art: art ? 1 : 0 });

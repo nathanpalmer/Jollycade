@@ -104,7 +104,10 @@ func (a *App) health() map[string]any {
 	}
 	return map[string]any{"systems": rows, "ready": ready, "total": total, "missingCores": uniq(needCores), "unknownFolders": unk,
 		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL,
-		"nightlyCores": a.nightlyCores(), "coreVersion": pinned["cores"].Version}
+		"nightlyCores": a.nightlyCores(), "coreVersion": pinned["cores"].Version,
+		"importFrom": a.cfg.ImportFrom, "mameDir": a.cfg.MameDir,
+		"importRetroArch": a.cfg.ImportFrom != "" && exists(filepath.Join(a.cfg.ImportFrom, "retroarch", "retroarch.exe")),
+		"importMame":      a.cfg.ImportFrom != "" && exists(filepath.Join(a.cfg.ImportFrom, "mame", "mame.exe"))}
 }
 
 func uniq(in []string) []string {
@@ -124,6 +127,7 @@ func uniq(in []string) []string {
 func (a *App) setupEmulators() {
 	src := a.cfg.ImportFrom
 	if src == "" {
+		logf("setup: no folder to import emulators from (importEmulatorsFrom is empty)")
 		return
 	}
 	jobs := []struct{ name, from, to, probe string }{
@@ -132,7 +136,12 @@ func (a *App) setupEmulators() {
 	}
 	skip := map[string]bool{"retroarch_debug.exe": true, "mame.sym": true, "logs": true, "recordings": true, "screenshots": true, ".ds_store": true, "retroarch.cfg-old": true}
 	for _, j := range jobs {
-		if exists(filepath.Join(j.to, j.probe)) || !exists(filepath.Join(j.from, j.probe)) {
+		if exists(filepath.Join(j.to, j.probe)) {
+			logf("setup: %s already in %s", j.name, j.to)
+			continue
+		}
+		if !exists(filepath.Join(j.from, j.probe)) {
+			logf("setup: no %s to copy: %s not found", j.name, filepath.Join(j.from, j.probe))
 			continue
 		}
 		logf("setup: copying %s from %s", j.name, j.from)
