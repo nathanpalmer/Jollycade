@@ -17,6 +17,7 @@ func closeProcessWindow(pid int)                  {}
 func foregroundExe() string                       { return "" }
 func firewallAlert() uintptr                      { return 0 }
 func raiseWindow(h uintptr)                       {}
+func visibleWindows() map[uintptr]string          { return nil }
 func minimizeForeground()                         {}
 func lowerWindows(pid int) []uintptr              { return nil }
 func raiseWindows(hs []uintptr)                   {}

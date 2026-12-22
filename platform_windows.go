@@ -229,7 +229,13 @@ func foregroundExe() string {
 	if fg == 0 {
 		return ""
 	}
-	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pidOfWindow(fg)))
+	return exeOfWindow(fg)
+}
+
+// exeOfWindow is the lower-case file name of the program that owns a window,
+// or "" when it cannot be told.
+func exeOfWindow(h uintptr) string {
+	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pidOfWindow(h)))
 	if err != nil {
 		return ""
 	}
@@ -249,22 +255,41 @@ func windowTitle(h uintptr) string {
 	return windows.UTF16ToString(text)
 }
 
-// firewallAlert finds Windows Defender Firewall's "Windows Security Alert", which
-// Windows shows the first time a program at a new path listens on the network.
-// It returns 0 when none is open. Only the English caption is recognised.
+// firewallAlert finds Windows Defender Firewall's prompt, which Windows shows the
+// first time a program at a new path listens on the network. Windows 10 calls it
+// "Windows Security Alert" and Windows 11 "Windows Security". It returns 0 when
+// none is open. Only the English captions are recognised.
 func firewallAlert() uintptr {
 	var found uintptr
 	eachWindow(func(h uintptr) bool {
 		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND {
 			return true
 		}
-		if windowTitle(h) == "Windows Security Alert" {
+		if t := windowTitle(h); t == "Windows Security Alert" || t == "Windows Security" {
 			found = h
 			return false
 		}
 		return true
 	})
 	return found
+}
+
+// visibleWindows lists the visible top-level windows that have a caption, each
+// described by its caption and program, for the log.
+func visibleWindows() map[uintptr]string {
+	out := map[uintptr]string{}
+	eachWindow(func(h uintptr) bool {
+		if v, _, _ := pIsWindowVisible.Call(h); v != 0 {
+			if t := windowTitle(h); t != "" {
+				out[h] = t
+			}
+		}
+		return true
+	})
+	for h, t := range out { // outside the enumeration: opening other processes can be slow
+		out[h] = `"` + t + `" (` + exeOfWindow(h) + ")"
+	}
+	return out
 }
 
 // raiseWindow puts another program's window above everything, the full-screen

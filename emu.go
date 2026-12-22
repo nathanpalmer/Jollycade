@@ -642,11 +642,18 @@ func (a *App) reclaimFromSteam(s *Session) {
 func (a *App) watchFirewall(s *Session) {
 	go func() {
 		open := false
+		seen := visibleWindows() // windows that appear during the watch are logged, in case a prompt goes unrecognised
 		for end := time.Now().Add(30 * time.Second); open || time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
 			select {
 			case <-s.done:
 				return
 			default:
+			}
+			for h, d := range visibleWindows() {
+				if _, ok := seen[h]; !ok && len(seen) < 200 {
+					seen[h] = d
+					logf("window: %s appeared during the game", d)
+				}
 			}
 			if h := firewallAlert(); h != 0 {
 				if !open {
