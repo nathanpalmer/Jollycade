@@ -658,7 +658,12 @@ func (a *App) watchFirewall(s *Session) {
 			if h := firewallAlert(); h != 0 {
 				if !open {
 					open = true
-					logf("firewall: Windows is asking whether RetroArch may use the network; bringing the prompt to the front")
+					// Older RetroArch (Polycade's 1.8.5) puts its full-screen picture straight on
+					// the display, over every window, so the raised prompt stays out of sight. A
+					// window can be covered: leave full screen until the prompt is answered.
+					// Jollycade always starts RetroArch full screen, so the toggle turns it off.
+					ra("FULLSCREEN_TOGGLE")
+					logf("firewall: Windows is asking whether RetroArch may use the network; leaving full screen and bringing the prompt to the front")
 					if a.fwHinted.CompareAndSwap(false, true) {
 						a.emit("notice", map[string]any{"msg": "Windows Firewall asked about RetroArch. Jollycade only talks to RetroArch on this PC, so either answer is fine. Windows asks once for each new copy of RetroArch."})
 					}
@@ -668,15 +673,38 @@ func (a *App) watchFirewall(s *Session) {
 			}
 			if open {
 				open = false
-				logf("firewall: prompt answered; back to the game")
+				ra("FULLSCREEN_TOGGLE")
+				logf("firewall: prompt answered; back to full screen and the game")
 				if s.menuShown.Load() {
 					focusUI()
 				} else {
-					focusProcess(s.cmd.Process.Pid)
+					a.refocusGame(s)
 				}
 			}
 		}
 	}()
+}
+
+// refocusGame brings RetroArch back to the front after it has gone back to full
+// screen. Older RetroArch opens a new window when it changes mode, and that
+// window can open behind Jollycade, so keep asking for a few seconds until it
+// holds the front.
+func (a *App) refocusGame(s *Session) {
+	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		select {
+		case <-s.done:
+			return
+		default:
+		}
+		if s.menuShown.Load() { // the pause menu opened meanwhile: it owns the front
+			return
+		}
+		if foregroundExe() == "retroarch.exe" {
+			return
+		}
+		focusProcess(s.cmd.Process.Pid)
+	}
+	logf("firewall: RetroArch did not take the front back; %q is in front", foregroundExe())
 }
 
 func (a *App) openMenu(s *Session) {
