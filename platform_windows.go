@@ -241,9 +241,7 @@ func describeMenuWindows(pid int) string {
 		return out + "; game: no visible window"
 	}
 	for i, h := range hs {
-		text := make([]uint16, 128)
-		pGetWindowText.Call(h, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
-		out += fmt.Sprintf("; game window %d/%d %q: %s", i+1, len(hs), windows.UTF16ToString(text), describeWindow(h))
+		out += fmt.Sprintf("; game window %d/%d %q: %s", i+1, len(hs), windowTitle(h), describeWindow(h))
 	}
 	return out
 }
@@ -275,6 +273,51 @@ func foregroundExe() string {
 		return ""
 	}
 	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
+}
+
+// windowTitle is a window's caption, cut at 128 characters.
+func windowTitle(h uintptr) string {
+	text := make([]uint16, 128)
+	pGetWindowText.Call(h, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+	return windows.UTF16ToString(text)
+}
+
+// foregroundTitle is the caption of the window in front, for the log.
+func foregroundTitle() string {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 {
+		return ""
+	}
+	return windowTitle(fg)
+}
+
+// firewallAlert finds Windows Defender Firewall's "Windows Security Alert", which
+// Windows shows the first time a program at a new path listens on the network
+// (RetroArch does, for the commands Jollycade sends it on this PC). It returns 0
+// when none is open. Only the English caption is recognised.
+func firewallAlert() uintptr {
+	var found uintptr
+	eachWindow(func(h uintptr) bool {
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND {
+			return true
+		}
+		if windowTitle(h) == "Windows Security Alert" {
+			found = h
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// raiseWindow puts another program's window above everything, the topmost
+// pause menu and a fullscreen game included, and gives it the keyboard.
+func raiseWindow(h uintptr) {
+	if h == 0 {
+		return
+	}
+	pSetWindowPos.Call(h, ^uintptr(0), 0, 0, 0, 0, 0x0001|0x0002) // HWND_TOPMOST, NOSIZE|NOMOVE
+	forceForeground(h)
 }
 
 // minimizeForeground minimizes whatever window is in front (never Jollycade's own).

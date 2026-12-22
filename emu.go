@@ -603,6 +603,9 @@ func (a *App) launch(id, mode string) error {
 	a.setMarquee(g.ID)
 	a.countPlay(id)
 	a.emit("session", map[string]any{"state": "running", "session": s.info()})
+	if sys.Emu == "retroarch" {
+		a.watchFirewall(s)
+	}
 	go func() {
 		err := cmd.Wait()
 		s.mameMu.Lock()
@@ -726,6 +729,56 @@ func (a *App) reclaimFromSteam(s *Session) {
 	}()
 }
 
+// watchFirewall looks after Windows Defender Firewall's prompt. Windows asks once
+// for every new copy of RetroArch, because RetroArch listens for Jollycade's
+// commands on all network interfaces. The prompt opens behind the fullscreen
+// game, and Jollycade's own focus handling would cover it again, so the screen
+// looks frozen with the game still running. For the first 30 seconds of a
+// session, and for as long as a prompt is open, Jollycade raises the prompt and
+// takes an older RetroArch (which draws over every window) out of fullscreen.
+// Once the prompt is answered, the game goes back to fullscreen and to the
+// front. Either answer works: Jollycade only talks to RetroArch on this PC,
+// and the firewall does not block that.
+func (a *App) watchFirewall(s *Session) {
+	go func() {
+		open := false
+		for end := time.Now().Add(30 * time.Second); open || time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+			select {
+			case <-s.done:
+				return
+			default:
+			}
+			h := firewallAlert()
+			if h != 0 {
+				if !open {
+					open = true
+					logf("firewall: Windows is asking whether RetroArch may use the network; bringing the prompt to the front")
+					s.menuMu.Lock()
+					if v, ok := raLoggedVersion(s.logPath); ok && raNeedsWindowedMenu(v) && !s.raWindowed {
+						ra("FULLSCREEN_TOGGLE")
+						s.raWindowed = true
+					}
+					s.menuMu.Unlock()
+					if a.firewallHinted.CompareAndSwap(false, true) {
+						a.emit("notice", map[string]any{"msg": "Windows Firewall asked about RetroArch. Jollycade only talks to RetroArch on this PC, so Cancel is fine. Windows asks once for each new copy of RetroArch."})
+					}
+				}
+				raiseWindow(h)
+				continue
+			}
+			if open {
+				open = false
+				logf("firewall: prompt answered; back to the game")
+				if s.isMenuOpen() {
+					focusUI()
+				} else {
+					a.focusSessionGame(s)
+				}
+			}
+		}
+	}()
+}
+
 func (a *App) openMenu(s *Session) error {
 	s.menuMu.Lock()
 	if s.menu {
@@ -748,7 +801,7 @@ func (a *App) openMenu(s *Session) error {
 			s.menuMu.Unlock()
 			return err
 		}
-		if v, ok := raLoggedVersion(s.logPath); ok && raNeedsWindowedMenu(v) {
+		if v, ok := raLoggedVersion(s.logPath); ok && raNeedsWindowedMenu(v) && !s.raWindowed {
 			// Older RetroArch (Polycade ships 1.8.5) keeps its fullscreen picture on
 			// the display even when its window is minimized and Jollycade is on top,
 			// so the menu is never seen. A window can be covered: leave fullscreen
@@ -792,11 +845,11 @@ func (a *App) presentSessionMenu(s *Session) {
 		}
 		for try := 0; try < 3; try++ {
 			time.Sleep(300 * time.Millisecond)
-			if uiIsForeground() || !s.isMenuOpen() {
-				return
+			if uiIsForeground() || !s.isMenuOpen() || firewallAlert() != 0 {
+				return // never take the front from Windows' firewall prompt: it would look like a frozen screen
 			}
 			exe := foregroundExe()
-			logf("menu: Jollycade is not in front (%q is); trying again", exe)
+			logf("menu: Jollycade is not in front (%q, window %q, is); trying again", exe, foregroundTitle())
 			focusUI()
 			if exe != "" && !uiIsForeground() && !s.ownsForeground() {
 				takeFrontFrom()
@@ -864,6 +917,9 @@ func (a *App) focusSessionGame(s *Session) {
 		a.seMu.Unlock()
 		if !active || s.isMenuOpen() {
 			return
+		}
+		if firewallAlert() != 0 {
+			return // the player has to answer Windows first; watchFirewall brings the game back after
 		}
 		if s.pc {
 			for _, p := range s.livePIDs() {

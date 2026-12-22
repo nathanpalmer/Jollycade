@@ -16,6 +16,9 @@ func minimizeProcessForMenu(pid int)                   {}
 func focusProcess(pid int) bool                        { return false }
 func processHasWindow(pid int) bool                    { return false }
 func foregroundExe() string                            { return "" }
+func foregroundTitle() string                          { return "" }
+func firewallAlert() uintptr                           { return 0 }
+func raiseWindow(h uintptr)                            {}
 func minimizeForeground()                              {}
 func setUITopmost(on bool)                             {}
 func takeFrontFrom()                                   {}
