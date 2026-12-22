@@ -686,11 +686,13 @@ func (a *App) watchFirewall(s *Session) {
 }
 
 // refocusGame brings RetroArch back to the front after it has gone back to full
-// screen. Older RetroArch opens a new window when it changes mode, and that
-// window can open behind Jollycade, so keep asking for a few seconds until it
-// holds the front.
+// screen. Older RetroArch swaps in a new window when it changes mode: the old
+// one can still be in front for a moment, and when it closes Windows hands the
+// front to Jollycade. So keep at it until RetroArch has held the front for a
+// full second, for up to six seconds.
 func (a *App) refocusGame(s *Session) {
-	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+	held := 0
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		select {
 		case <-s.done:
 			return
@@ -700,8 +702,12 @@ func (a *App) refocusGame(s *Session) {
 			return
 		}
 		if foregroundExe() == "retroarch.exe" {
-			return
+			if held++; held >= 5 {
+				return
+			}
+			continue
 		}
+		held = 0
 		focusProcess(s.cmd.Process.Pid)
 	}
 	logf("firewall: RetroArch did not take the front back; %q is in front", foregroundExe())
