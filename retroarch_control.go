@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -98,10 +99,27 @@ var reRALogVersion = regexp.MustCompile(`RetroArch (\d+\.\d+(?:\.\d+)?)`)
 // raNeedsWindowedMenu: RetroArch 1.8.5 on the cabinet stays on the display in
 // fullscreen however it is covered; 1.22.2 does not. Versions between were
 // never tried, so everything before 1.22 gets the windowed menu.
-func raNeedsWindowedMenu(v string) bool {
-	var major, minor int
-	if _, err := fmt.Sscanf(v, "%d.%d", &major, &minor); err != nil {
-		return false
+func raNeedsWindowedMenu(v string) bool { return raOlder(v, "1.22") }
+
+// raOlder reports whether dotted version v is older than want ("1.8.5" < "1.22.2").
+// A version that cannot be read is not older.
+func raOlder(v, want string) bool {
+	a, b := strings.Split(v, "."), strings.Split(want, ".")
+	for i := 0; i < len(a) || i < len(b); i++ {
+		x, y := 0, 0
+		if i < len(a) {
+			n, err := strconv.Atoi(a[i])
+			if err != nil {
+				return false
+			}
+			x = n
+		}
+		if i < len(b) {
+			y, _ = strconv.Atoi(b[i])
+		}
+		if x != y {
+			return x < y
+		}
 	}
-	return major < 1 || (major == 1 && minor < 22)
+	return false
 }

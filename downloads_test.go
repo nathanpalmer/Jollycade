@@ -76,3 +76,33 @@ func TestFetchPinnedReusesVerifiedFile(t *testing.T) {
 		t.Fatal("a file that does not match the pin was accepted")
 	}
 }
+
+func TestImportedRetroArchUpgradeChoice(t *testing.T) {
+	a := &App{dir: t.TempDir()}
+	a.loadConfig()
+	if a.importedRetroArchIsOld() {
+		t.Fatal("no RetroArch copied yet: nothing to upgrade")
+	}
+	os.MkdirAll(a.retroArchDir(), 0o755)
+	os.WriteFile(a.raExe(), []byte("exe"), 0o644)
+	os.MkdirAll(a.p("data"), 0o755)
+	if !a.importedRetroArchIsOld() {
+		t.Fatal("a copy whose version is not known yet is upgraded")
+	}
+	log := a.p("data", "last-run.log")
+	os.WriteFile(log, []byte("[INFO] RetroArch 1.8.5 (Git 532fd88e2f)\n"), 0o644)
+	if !a.importedRetroArchIsOld() {
+		t.Fatal("Polycade's 1.8.5 is upgraded")
+	}
+	os.WriteFile(log, []byte("[INFO] RetroArch "+pinned["retroarch"].Version+" (Git x)\n"), 0o644)
+	if a.importedRetroArchIsOld() {
+		t.Fatal("a copy as new as the pinned release is kept")
+	}
+	os.WriteFile(log, []byte("[INFO] RetroArch 1.8.5 (Git 532fd88e2f)\n"), 0o644)
+	a.setRetroArchDir(a.p("emulators", "my-retroarch"))
+	os.MkdirAll(a.retroArchDir(), 0o755)
+	os.WriteFile(a.raExe(), []byte("exe"), 0o644)
+	if a.importedRetroArchIsOld() {
+		t.Fatal("a RetroArch the owner chose is never replaced")
+	}
+}

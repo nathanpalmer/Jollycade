@@ -136,6 +136,14 @@ func TestRetroArchWindowedMenuVersion(t *testing.T) {
 			t.Errorf("raNeedsWindowedMenu(%q) = %v, want %v", v, got, want)
 		}
 	}
+	for _, c := range []struct {
+		v, want string
+		older   bool
+	}{{"1.8.5", "1.22.2", true}, {"1.22.2", "1.22.2", false}, {"1.22", "1.22.2", true}, {"1.22.10", "1.22.2", false}, {"2.0", "1.22.2", false}, {"1.x", "1.22.2", false}} {
+		if got := raOlder(c.v, c.want); got != c.older {
+			t.Errorf("raOlder(%q, %q) = %v, want %v", c.v, c.want, got, c.older)
+		}
+	}
 	if _, ok := raLoggedVersion(filepath.Join(t.TempDir(), "none.log")); ok {
 		t.Error("a missing log has no version")
 	}

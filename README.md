@@ -21,7 +21,7 @@ It ships with **no games, no BIOS files and no emulators**.
 1. Download the zip from `release/`, unzip it, run `Jollycade.exe`. The exe is not code-signed, so Windows SmartScreen will warn: "More info", then "Run anyway".
 2. Follow the setup screens with the stick and the A button.
 
-On a Polycade, Jollycade copies the RetroArch and MAME that Polycade already installed, so it works before anything is downloaded. Polycade's own software is not modified and keeps working. Full user guide: [README.txt](README.txt).
+On a Polycade, Jollycade copies the RetroArch and MAME that Polycade already installed, so it works before anything is downloaded. It then updates its copy of RetroArch to the verified 1.22.2 in the background, keeping Polycade's cores and settings, because Polycade's RetroArch 1.8.5 draws over the pause menu. Polycade's own software is not modified and keeps working. Full user guide: [README.txt](README.txt).
 
 ## Build
 

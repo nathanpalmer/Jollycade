@@ -10,7 +10,9 @@ The trial uses an app-style window in installed Microsoft Edge (or Chrome) with 
 separate browser profile; the embedded WebView2 window was blank on this cabinet.
 Select your ROM folder, then Use Existing Emulators. The app automatically copies
 RetroArch and MAME from %APPDATA%\polycade\emulators into its own folder. Initial
-copying and scanning may take a few minutes. No ROMs or emulator binaries ship here.
+copying and scanning may take a few minutes. The copied RetroArch is then updated to the
+pinned 1.22.2 in the background, keeping its cores and settings; games play on the copy
+until the update is ready. No ROMs or emulator binaries ship here.
 Choose No for box-art downloads and Windows startup if you just want to explore.
 Settings > Exit to Windows closes it. A keyboard also works: arrows, Enter, Escape.
 For emulation, your own BIOS files and working existing cores may still be necessary.

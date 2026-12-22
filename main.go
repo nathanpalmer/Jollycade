@@ -99,8 +99,9 @@ type App struct {
 	jobsMu    sync.Mutex
 	jobs      map[string]bool
 
-	steamWatch  atomic.Bool // a reclaimFromSteam watch is running
-	steamHinted atomic.Bool // the "turn off Guide Button Focuses Steam" tip was shown
+	steamWatch     atomic.Bool // a reclaimFromSteam watch is running
+	steamHinted    atomic.Bool // the "turn off Guide Button Focuses Steam" tip was shown
+	firewallHinted atomic.Bool // the "Windows Firewall asked about RetroArch" note was shown
 
 	// Scan cache, for folders whose contents did not change since the last
 	// scan. Only touched by one scan at a time (see scanning).
@@ -230,7 +231,10 @@ func main() {
 	if f, src := app.saverFiles(); true {
 		logf("screensaver: %s (%d files), after %d min", src, len(f), app.saverMinutes())
 	}
-	go app.setupEmulators()
+	go func() {
+		app.setupEmulators()
+		app.upgradeImportedRetroArch()
+	}()
 	go func() {
 		app.refreshPC() // store games show up at once; the ROM folders take a few seconds longer
 		app.rescan()
@@ -738,7 +742,7 @@ func (a *App) boot() map[string]any {
 		sess = a.sess.info()
 	}
 	a.seMu.Unlock()
-	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "allSystems": all, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir}
+	return map[string]any{"version": version, "systems": sys, "total": total, "roms": roms, "unique": uniq, "state": st, "scanning": a.scanning, "scanMsg": a.scanMsg, "setupMsg": a.getSetupMsg(), "session": sess, "autostart": autostartOn(), "romRoots": a.romRoots(), "allSystems": all, "canInstall": a.canInstall(), "installDir": installDir, "dir": a.dir, "raVersion": pinned["retroarch"].Version}
 }
 
 // hGames returns a compact list: rows of [id, title, tags, sys, hasImage].

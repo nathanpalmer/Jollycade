@@ -559,7 +559,7 @@ async function runSetup() {
   if (h.retroarch || h.importRetroArch || b.setupMsg) found.push('RetroArch');
   if (h.mame || h.importMame) found.push('MAME');
   const emu = found.length
-    ? await ask('Emulators', `Found Polycade's ${found.join(' and ')}. Jollycade copies ${found.length > 1 ? 'them' : 'it'} into its own folder and uses ${found.length > 1 ? 'them' : 'it'}; Polycade's copy is not changed.`, [['Use Existing Emulators', 0, 'recommended'], ['Download Verified Emulators', 1, 'RetroArch 1.22.2, MAME, cores']], { noBack: true })
+    ? await ask('Emulators', `Found Polycade's ${found.join(' and ')}. Jollycade copies ${found.length > 1 ? 'them' : 'it'} into its own folder and uses ${found.length > 1 ? 'them' : 'it'}; Polycade's copy is not changed.` + (found.includes('RetroArch') ? ` RetroArch is then updated to ${b.raVersion || 'the current release'} with its cores and settings, since Polycade's older RetroArch hides the pause menu.` : ''), [['Use Existing Emulators', 0, 'recommended'], ['Download Verified Emulators', 1, 'RetroArch 1.22.2, MAME, cores']], { noBack: true })
     : await ask('Emulators', `No Polycade emulators were found in ${h.importFrom || 'the Polycade folder'}. Jollycade can download RetroArch, MAME and the cores, each checked against a known hash.`, [['Download Verified Emulators', 1, 'a few hundred MB'], ['Later', 0, 'Settings > Update Emulators']], { noBack: true });
   if (emu) api('update');
   const art = await ask('Download Box Art?', 'Optional: requests share game titles with GitHub for libretro artwork, or Steam app IDs with the Steam image CDN. No account credentials are sent.', [['No', 0], ['Yes', 1]], { noBack: true });
@@ -919,6 +919,7 @@ function listen() {
       else { S.session = null; armIdle(); closeMenu(); hidePlaying(); if (data.failed) toast((data.msg || 'The game closed right away.') + '\n' + lastLine(data.log), true); if (S.view === 'recent') loadView(true); const d = S.stack.find(o => o.name === 'detail'); if (d) { const id = data.id; popOverlay(d); openDetail(id); } else queueMarquee(''); }
     }
     else if (type === 'sessionerror') toast(data.error, true);
+    else if (type === 'notice') toast(data.msg, !!data.error);
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }

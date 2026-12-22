@@ -202,3 +202,41 @@ func (a *App) updateEverything() {
 	logf("update: finished, problems: %v", problems)
 	a.emit("cores", map[string]any{"msg": "", "done": true, "installed": ok, "wanted": want, "problems": problems})
 }
+
+// upgradeImportedRetroArch moves a RetroArch copied from Polycade to the pinned
+// release. Polycade ships RetroArch 1.8.5, whose fullscreen picture stays on the
+// display over Jollycade's pause menu and over Windows' own prompts. The copy is
+// replaced like Settings > Update Emulators does it: cores, BIOS files and
+// settings come along and the old folder is kept. It runs at every start until it
+// succeeds, and leaves alone a RetroArch the owner pointed Jollycade at, or one
+// already known to be as new as the pinned release.
+func (a *App) upgradeImportedRetroArch() {
+	if !a.importedRetroArchIsOld() {
+		return
+	}
+	want := pinned["retroarch"].Version
+	started := a.startExclusive("update", func() {
+		logf("update: upgrading the RetroArch copied from Polycade to %s", want)
+		err := a.updateRetroArch()
+		a.emit("cores", map[string]any{"msg": ""})
+		if err != nil {
+			logf("update: RetroArch upgrade failed, still using Polycade's copy (tried again next start): %v", err)
+			return
+		}
+		a.emit("notice", map[string]any{"msg": "RetroArch is updated to " + want + ". Your cores and settings came along."})
+	})
+	if !started {
+		logf("update: an update is already running; RetroArch is upgraded by it or at the next start")
+	}
+}
+
+// importedRetroArchIsOld: the active RetroArch is the copy taken from Polycade,
+// and the last run did not show it to be as new as the pinned release.
+func (a *App) importedRetroArchIsOld() bool {
+	want := pinned["retroarch"].Version
+	if want == "" || !strings.EqualFold(filepath.Clean(a.retroArchDir()), filepath.Clean(a.p("emulators", "retroarch"))) || !exists(a.raExe()) {
+		return false
+	}
+	v, ok := raLoggedVersion(a.p("data", "last-run.log"))
+	return !ok || raOlder(v, want)
+}

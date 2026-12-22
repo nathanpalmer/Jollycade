@@ -40,7 +40,9 @@ INSTALL
        - download emulators (RetroArch, cores, MAME, OpenBOR) from their official sites
        - choose whether to fetch box art and whether Jollycade starts with Windows
   On a Polycade, Jollycade copies the RetroArch and MAME that Polycade already installed, so it
-  works before anything is downloaded. Polycade's own software is not modified and keeps working.
+  works before anything is downloaded. It then updates its copy of RetroArch to the verified
+  1.22.2 in the background, keeping Polycade's cores and settings, because Polycade's RetroArch
+  1.8.5 draws over the pause menu. Polycade's own software is not modified and keeps working.
 
 ROM FOLDER LAYOUT
   One folder with a subfolder per system, for example:
