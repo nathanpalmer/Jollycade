@@ -51,6 +51,7 @@ var (
 	pPostMessage              = user32.NewProc("PostMessageW")
 	pSetWindowLongPtr         = user32.NewProc("SetWindowLongPtrW")
 	pGetWindowLongPtr         = user32.NewProc("GetWindowLongPtrW")
+	pGetWindowText            = user32.NewProc("GetWindowTextW")
 	pSetWindowPos             = user32.NewProc("SetWindowPos")
 	pMonitorFromWindow        = user32.NewProc("MonitorFromWindow")
 	pGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
@@ -239,6 +240,38 @@ func foregroundExe() string {
 		return ""
 	}
 	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
+}
+
+// windowTitle is a window's caption, cut at 128 characters.
+func windowTitle(h uintptr) string {
+	text := make([]uint16, 128)
+	pGetWindowText.Call(h, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+	return windows.UTF16ToString(text)
+}
+
+// firewallAlert finds Windows Defender Firewall's "Windows Security Alert", which
+// Windows shows the first time a program at a new path listens on the network.
+// It returns 0 when none is open. Only the English caption is recognised.
+func firewallAlert() uintptr {
+	var found uintptr
+	eachWindow(func(h uintptr) bool {
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || h == uiHWND {
+			return true
+		}
+		if windowTitle(h) == "Windows Security Alert" {
+			found = h
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// raiseWindow puts another program's window above everything, the full-screen
+// game included, and gives it the keyboard.
+func raiseWindow(h uintptr) {
+	pSetWindowPos.Call(h, hwndTopmost, 0, 0, 0, 0, 0x0001|0x0002) // no size, no move
+	forceForeground(h)
 }
 
 // minimizeForeground minimizes whatever window is in front, never Jollycade's own.

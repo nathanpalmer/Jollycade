@@ -15,6 +15,8 @@ func focusUI()                                    {}
 func focusProcess(pid int) bool                   { return false }
 func closeProcessWindow(pid int)                  {}
 func foregroundExe() string                       { return "" }
+func firewallAlert() uintptr                      { return 0 }
+func raiseWindow(h uintptr)                       {}
 func minimizeForeground()                         {}
 func lowerWindows(pid int) []uintptr              { return nil }
 func raiseWindows(hs []uintptr)                   {}

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -395,9 +396,10 @@ type Session struct {
 	started    time.Time
 	menu       bool
 	suspended  bool
-	lowered    []uintptr // the game's always-on-top windows, lowered while the pause menu is open
-	scratch    string    // the state file RetroArch itself writes this session
-	pc         bool      // a store game: no child process of ours, followed by its install folder
+	menuShown  atomic.Bool // s.menu, for goroutines that do not run the menu
+	lowered    []uintptr   // the game's always-on-top windows, lowered while the pause menu is open
+	scratch    string      // the state file RetroArch itself writes this session
+	pc         bool        // a store game: no child process of ours, followed by its install folder
 	pids       []int
 	pidMu      sync.Mutex
 	cancel     chan struct{}
@@ -525,6 +527,9 @@ func (a *App) launch(id, mode string) error {
 	a.sess = s
 	a.countPlay(id)
 	a.emit("session", map[string]any{"state": "running", "session": s.info()})
+	if sys.Emu == "retroarch" {
+		a.watchFirewall(s)
+	}
 	go func() {
 		err := cmd.Wait()
 		close(s.done)
@@ -627,8 +632,49 @@ func (a *App) reclaimFromSteam(s *Session) {
 	}()
 }
 
+// watchFirewall looks after Windows Defender Firewall's prompt. Windows asks once
+// for every new copy of RetroArch, because RetroArch listens for Jollycade's
+// commands on all network interfaces. The prompt opens behind the full-screen
+// game, so the screen looks frozen while the game waits. For the first 30
+// seconds of a session, and for as long as a prompt is open, Jollycade raises
+// the prompt; once it is answered, the game or the pause menu comes back to the
+// front. Either answer works: Jollycade only talks to RetroArch on this PC.
+func (a *App) watchFirewall(s *Session) {
+	go func() {
+		open := false
+		for end := time.Now().Add(30 * time.Second); open || time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+			select {
+			case <-s.done:
+				return
+			default:
+			}
+			if h := firewallAlert(); h != 0 {
+				if !open {
+					open = true
+					logf("firewall: Windows is asking whether RetroArch may use the network; bringing the prompt to the front")
+					if a.fwHinted.CompareAndSwap(false, true) {
+						a.emit("notice", map[string]any{"msg": "Windows Firewall asked about RetroArch. Jollycade only talks to RetroArch on this PC, so either answer is fine. Windows asks once for each new copy of RetroArch."})
+					}
+				}
+				raiseWindow(h)
+				continue
+			}
+			if open {
+				open = false
+				logf("firewall: prompt answered; back to the game")
+				if s.menuShown.Load() {
+					focusUI()
+				} else {
+					focusProcess(s.cmd.Process.Pid)
+				}
+			}
+		}
+	}()
+}
+
 func (a *App) openMenu(s *Session) {
 	s.menu = true
+	s.menuShown.Store(true)
 	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
 		// Take the screen before freezing the game. A frozen window cannot be lowered or give up
 		// focus: MAME's always-on-top window would cover the menu, and focusUI would wait on it for good.
@@ -652,6 +698,7 @@ func (a *App) closeMenu(s *Session) {
 		s.lowered = nil
 	}
 	s.menu = false
+	s.menuShown.Store(false)
 	a.emit("menu", map[string]any{"open": false})
 	if s.pc {
 		for _, p := range s.livePIDs() {

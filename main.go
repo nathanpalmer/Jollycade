@@ -86,6 +86,7 @@ type State struct {
 type App struct {
 	steamWatch  atomic.Bool // a reclaimFromSteam watch is running
 	steamHinted atomic.Bool // the "turn off Guide Button Focuses Steam" tip was shown
+	fwHinted    atomic.Bool // the Windows Firewall tip was shown
 	dir         string
 	cfg         Config
 	mu          sync.RWMutex
