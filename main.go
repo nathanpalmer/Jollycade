@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -83,14 +84,16 @@ type State struct {
 }
 
 type App struct {
-	dir   string
-	cfg   Config
-	mu    sync.RWMutex
-	games []*Game
-	byID  map[string]*Game
-	unk   []string
-	st    State
-	stMu  sync.Mutex
+	steamWatch  atomic.Bool // a reclaimFromSteam watch is running
+	steamHinted atomic.Bool // the "turn off Guide Button Focuses Steam" tip was shown
+	dir         string
+	cfg         Config
+	mu          sync.RWMutex
+	games       []*Game
+	byID        map[string]*Game
+	unk         []string
+	st          State
+	stMu        sync.Mutex
 
 	scanning  bool
 	scanMsg   string

@@ -214,6 +214,35 @@ func focusProcess(pid int) bool {
 	return true
 }
 
+// foregroundExe is the lower-case file name of the program that owns the
+// window in front, or "" when it cannot be told.
+func foregroundExe() string {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 {
+		return ""
+	}
+	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pidOfWindow(fg)))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(proc)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(proc, 0, &buf[0], &n) != nil {
+		return ""
+	}
+	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
+}
+
+// minimizeForeground minimizes whatever window is in front, never Jollycade's own.
+func minimizeForeground() {
+	fg, _, _ := pGetForegroundWindow.Call()
+	if fg == 0 || fg == uiHWND {
+		return
+	}
+	pShowWindow.Call(fg, 6) // SW_MINIMIZE
+}
+
 func closeProcessWindow(pid int) {
 	eachWindow(func(h uintptr) bool {
 		if pidOfWindow(h) == pid {

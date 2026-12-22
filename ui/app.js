@@ -1105,6 +1105,7 @@ function listen() {
     }
     else if (type === 'pad') { document.body.classList.remove('mouse'); act(data.a); }
     else if (type === 'state') toast(data.msg, !data.ok);
+    else if (type === 'notice') toast(data.msg, !!data.error);
     else if (type === 'saverpick') { if (data.error) toast(data.error, true); else if (data.msg) toast(data.msg); if (data.done) { armIdle(); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'savers') renderSection(); } }
     else if (type === 'prefetch') {
       const st = document.getElementById('preStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
