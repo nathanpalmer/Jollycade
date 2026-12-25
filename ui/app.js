@@ -879,16 +879,22 @@ async function renderSection() {
     });
     add('Download Box Art', b.state.art ? 'on' : 'off', async () => { await api('pref', { art: b.state.art ? 0 : 1 }); again(); });
     const fa = await api('findart'); if (tok !== secTok) return;
-    const wants = [fa.marquees ? fa.marquees + (fa.marquees === 1 ? ' marquee' : ' marquees') : '', fa.images ? fa.images + (fa.images === 1 ? ' picture' : ' pictures') : ''].filter(Boolean).join(', ');
-    add('Find Missing Art', fa.busy ? 'working' : !fa.key ? 'needs a key' : wants ? wants + ' missing' : 'nothing missing', async () => {
+    const count = (n, one, many) => n ? n + ' ' + (n === 1 ? one : many) : '';
+    const wants = [count(fa.marquees, 'marquee', 'marquees'), count(fa.images, 'picture', 'pictures'), count(fa.bezels, 'bezel', 'bezels')].filter(Boolean).join(', ');
+    const where = [fa.artcade ? 'Artcade' : '', fa.key ? 'SteamGridDB' : ''].filter(Boolean).join(', then ');
+    add('Find Missing Art', fa.busy ? 'working' : !where ? 'needs a key' : wants ? wants + ' missing' : 'nothing missing', async () => {
       if (fa.busy) return;
-      if (!fa.key) {
-        if (await ask('Find Missing Art', `This looks up marquees and tile pictures on SteamGridDB. Make a free account at steamgriddb.com, copy your API key from Preferences, API, and save it on its own in ${fa.keyFile}. Then choose this again.`, [['OK', 0], ['Open Jollycade Folder', 1]])) open('arcade')();
+      if (!where) {
+        if (await ask('Find Missing Art', `This looks up marquees and tile pictures on SteamGridDB. Make a free account at steamgriddb.com, copy your API key from Preferences, API, and save it on its own in ${fa.keyFile}. Then choose this again. Artcade Art, below, is another source that needs no key.`, [['OK', 0], ['Open Jollycade Folder', 1]])) open('arcade')();
         return;
       }
-      if (!wants) return toast('Every game has a marquee and a picture');
-      if (!(await ask('Find Missing Art?', `Looks up ${wants} on SteamGridDB. What is found only fills gaps: art you already have is never replaced.`, [['Cancel', 0], ['Find Art', 1]]))) return;
+      if (!wants) return toast('Every game has the art Find Missing Art looks for');
+      if (!(await ask('Find Missing Art?', `Looks up ${wants} on ${where}. What is found only fills gaps: art you already have is never replaced.`, [['Cancel', 0], ['Find Art', 1]]))) return;
       const r = await api('findart', { go: 1 }); toast(r.ok ? 'Looking for art…' : r.error, !r.ok); again();
+    });
+    add('Artcade Art', fa.artcade ? 'on' : 'off', async () => {
+      if (!fa.artcade && !(await ask('Use Artcade?', 'Artcade is a collection of arcade marquees, bezels and tile pictures shared by Polycade owners. Other owners run it, not Jollycade or Polycade, and its art is not checked. With it on, Find Missing Art looks there first, by exact MAME set name, then on SteamGridDB.', [['Cancel', 0], ['Turn On', 1]]))) return;
+      await api('findart', { artcade: fa.artcade ? 0 : 1 }); again();
     });
     const fst = el('p', 'note', fa.busy ? fa.msg : ''); fst.id = 'findStat'; fst.hidden = !fa.busy; fst.setAttribute('aria-live', 'polite'); left.append(fst);
     add('Tile Pictures', b.state.tileFill ? 'fill the tile' : 'whole picture', async () => { await api('pref', { tileFill: b.state.tileFill ? 0 : 1 }); again(); });
@@ -905,6 +911,7 @@ async function renderSection() {
     right.append(el('h2', '', 'Where Art Comes From'));
     note(right, 'Each game shows the first art found: your Art Folder, then artwork next to the ROMs (gamelist.xml), then Polycade\'s own.');
     note(right, 'What is still missing can be downloaded. Download Box Art fetches console covers as you browse. Find Missing Art looks up marquees and tile pictures on SteamGridDB, with your own free key. Downloads only fill gaps, and the two never fetch for the same game.');
+    note(right, 'Artcade Art, off unless you turn it on, adds a collection of arcade marquees, bezels and tile pictures shared by Polycade owners. Find Missing Art looks there before SteamGridDB.');
     if (b.marqueeDisplay) note(right, 'The marquee display shows the marquee of the game that is up. Between games it shows the set chosen in Screensavers, Marquee Artwork.');
   }
 
@@ -1231,7 +1238,7 @@ function listen() {
     }
     else if (type === 'findart') {
       const st = document.getElementById('findStat'); if (st && data.msg) { st.hidden = false; st.textContent = data.msg; }
-      if (data.done) { if (data.error) toast(data.error, true); else toast(data.marquees || data.images ? `Found ${data.marquees} marquees and ${data.images} pictures` : 'SteamGridDB had nothing new for these games'); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection(); }
+      if (data.done) { if (data.error) toast(data.error, true); else toast(data.marquees || data.images || data.bezels ? 'Found ' + [`${data.marquees} marquees`, `${data.images} pictures`].concat(data.bezels ? [`${data.bezels} bezels`] : []).join(', ') : 'Nothing new was found for these games'); if (S.view === 'settings' && SECTIONS[S.setSec][0] === 'games') renderSection(); }
     }
     else if (type === 'tool') { S.tool = data.on; if (data.on) { stopSaver(); clearTimeout(idleT); } else { armIdle(); toast('Back from RetroArch'); } }
     else if (type === 'menu') { if (data.open) { hidePlaying(); openMenu(data.session, data.states || []); } else { closeMenu(); if (S.session) showPlaying(S.session.title, '', true); } }
